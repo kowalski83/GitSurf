@@ -1,3 +1,4 @@
+#[cfg(debug_assertions)]
 use std::io::Write;
 
 /// Log debugowy do `%APPDATA%\GitSurf\ipc.log` — tylko w buildach debug.

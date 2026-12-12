@@ -106,6 +106,7 @@ fn main() -> wry::Result<()> {
             Some(database::webview_data_dir())
         })),
         credential_prompt: RefCell::new(None),
+        cred_wv: RefCell::new(None),
         session_dirty: Cell::new(false),
         last_session_save: Cell::new(None),
         inprivate,
@@ -258,6 +259,9 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(UiEvent::LibraryTab(section)) => {
                 shared_loop.open_library(section);
+            }
+            Event::UserEvent(UiEvent::CredPrompt) => {
+                shared_loop.refresh_cred_overlay();
             }
             Event::UserEvent(UiEvent::ToggleMenu) => {
                 shared_loop.toggle_menu_overlay();

@@ -57,7 +57,6 @@ function renderTabs(){
   $('shieldBtn').classList.toggle('on',!!(state.shield&&state.shield.enabled));
   renderStar();
   renderBmBar();
-  renderCredPrompt();
   if(state.settings&&state.settings.accent){
     document.documentElement.style.setProperty('--accent',state.settings.accent);
   }
@@ -87,21 +86,6 @@ function renderBmBar(){
       send('new_tab',d.dataset.url);
     });
   });
-}
-
-function renderCredPrompt(){
-  const el=$('credprompt');if(!el)return;
-  const p=state.credential_prompt;
-  if(!p){el.style.display='none';el.innerHTML='';return}
-  el.style.display='';
-  el.innerHTML=`<div class="cp-card">
-    <div class="cp-title">Zapisać hasło?</div>
-    <div class="cp-sub">${esc(p.origin)} · użytkownik: ${esc(p.username)}</div>
-    <div class="cp-btns">
-      <button class="btn primary small" onclick="send('credential_save')">Zapisz</button>
-      <button class="btn small" onclick="send('credential_never')">Nigdy dla tej strony</button>
-      <button class="btn small" onclick="send('credential_dismiss')">Nie teraz</button>
-    </div></div>`;
 }
 
 function applyTheme(){

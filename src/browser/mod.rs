@@ -28,6 +28,7 @@ pub enum UiEvent {
     DownloadsTab,
     SettingsTab,
     LibraryTab(String),
+    CredPrompt,
     ToggleMenu,
 }
 
@@ -87,6 +88,8 @@ pub struct BrowserShared {
     pub web_context: RefCell<WebContext>,
     /// Oczekujące potwierdzenie zapisu hasła.
     pub credential_prompt: RefCell<Option<CredentialPrompt>>,
+    /// Overlay powiadomienia o zapisie hasła (pływająca karta).
+    pub cred_wv: RefCell<Option<WebView>>,
     /// Sesja wymaga zapisu (zmiana kart/nawigacji).
     pub session_dirty: Cell<bool>,
     pub last_session_save: Cell<Option<Instant>>,
@@ -225,6 +228,9 @@ impl BrowserShared {
                 let _ = tab.webview.evaluate_script(&js);
             }
         }
+        if let Some(cw) = self.cred_wv.borrow().as_ref() {
+            let _ = cw.evaluate_script(&js);
+        }
         self.maybe_save_session();
     }
 
@@ -270,24 +276,28 @@ impl BrowserShared {
         crate::sessions::save(&self.db, &tabs, self.active_tab.get());
     }
 
-    /// Wysokość chrome = pasek (100) + pasek zakładek (30) + dialog hasła (90).
+    /// Wysokość chrome = pasek (100) + pasek zakładek (30).
+    /// Powiadomienie o haśle to overlay — nie wpływa na layout.
     pub fn update_chrome_height(self: &Rc<Self>) {
         let mut h = crate::browser::CHROME_HEIGHT;
         if self.settings.borrow().show_bookmark_bar {
             h += 30;
         }
-        if self.credential_prompt.borrow().is_some() {
-            h += 90;
-        }
         self.chrome_height.set(h);
         self.relayout();
     }
 
-    /// Ustawia/usuwa prompt zapisu hasła i dopasowuje wysokość paska
-    /// narzędzi, by zmieścić dialog.
+    /// Ustawia/usuwa prompt zapisu hasła. Powiadomienie to overlay
+    /// webview — nie zmienia wysokości chrome ani layoutu stron.
     pub fn set_credential_prompt(self: &Rc<Self>, prompt: Option<CredentialPrompt>) {
+        let show = prompt.is_some();
         *self.credential_prompt.borrow_mut() = prompt;
-        self.update_chrome_height();
+        if show {
+            // Odtworzenie overlayu przez pętlę zdarzeń — tworzenie
+            // WebView2 w callbacku IPC by się deadlockowało.
+            let _ = self.proxy.send_event(UiEvent::CredPrompt);
+        }
+        self.layout_panel();
         self.push_state();
     }
 

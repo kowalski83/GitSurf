@@ -714,6 +714,38 @@ impl BrowserShared {
             };
             let _ = panel.set_bounds(bounds);
         }
+        // Powiadomienie o zapisie hasła — pływająca karta w prawym
+        // dolnym rogu treści, bez wpływu na layout stron.
+        if let Some(wv) = self.cred_wv.borrow().as_ref() {
+            let bounds = if self.credential_prompt.borrow().is_some() {
+                let (w, h) = self
+                    .window
+                    .borrow()
+                    .as_ref()
+                    .map(|win| {
+                        let s = win.inner_size();
+                        (s.width, s.height)
+                    })
+                    .unwrap_or((1280, 800));
+                let pw = 400u32.min(w.saturating_sub(24));
+                let ph = 150u32.min(h.saturating_sub(24));
+                Rect {
+                    position: PhysicalPosition {
+                        x: w.saturating_sub(pw + 16) as i32,
+                        y: h.saturating_sub(ph + 16) as i32,
+                    }
+                    .into(),
+                    size: PhysicalSize {
+                        width: pw,
+                        height: ph,
+                    }
+                    .into(),
+                }
+            } else {
+                hidden_rect()
+            };
+            let _ = wv.set_bounds(bounds);
+        }
     }
 
     pub fn toggle_panel(self: &Rc<Self>, section: Option<String>) {
@@ -769,6 +801,31 @@ impl BrowserShared {
 
     pub fn close_about(self: &Rc<Self>) {
         self.about_open.set(false);
+    }
+
+    /// Overlay powiadomienia o zapisie hasła — odtwarzany przy każdym
+    /// pokazaniu, by był najwyżej w z-order (ponad kartami).
+    pub fn refresh_cred_overlay(self: &Rc<Self>) {
+        self.cred_wv.borrow_mut().take();
+        let html = include_str!("../../../assets/credential.html")
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--JS-->", include_str!("../../../assets/js/credential.js"));
+        let shared_ipc = self.clone();
+        let mut web_ctx = self.web_context.borrow_mut();
+        let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
+            .with_bounds(hidden_rect())
+            .with_transparent(true)
+            .with_html(html)
+            .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
+            .build_as_child(
+                self.window
+                    .borrow()
+                    .as_ref()
+                    .expect("Okno nie jest dostępne"),
+            )
+            .expect("Nie można utworzyć powiadomienia o haśle");
+        *self.cred_wv.borrow_mut() = Some(wv);
+        self.layout_panel();
     }
 
     /// Menu ☰ — osobny overlay webview, tworzony leniwie (po kartach,
