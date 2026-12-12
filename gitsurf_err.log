@@ -1,0 +1,9 @@
+[boot] chrome build start
+[boot] chrome done
+[boot] panel build start
+[boot] panel done, entering event loop
+[new_tab] before relayout
+[new_tab] before push_state
+[new_tab] done
+[boot] first tab done
+[loop] first event
