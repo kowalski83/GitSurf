@@ -88,34 +88,13 @@ pub struct ShieldStatus {
 
 impl Shield {
     pub fn status(&self) -> ShieldStatus {
-        fn log(msg: &str) {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-            {
-                use std::io::Write;
-                let _ = writeln!(f, "[shield.status] {msg}");
-            }
-        }
-        log("enter");
-        let enabled = self.enabled.load(Ordering::Relaxed);
-        let rules = self.rules_count.load(Ordering::Relaxed);
-        let blocked = self.blocked.load(Ordering::Relaxed);
-        log("atomics ok");
-        let custom_len = self.custom_rules.lock().unwrap().len();
-        log("custom len ok");
-        let rules_list = self.custom_rules.lock().unwrap().clone();
-        log("rules list ok");
-        let last_refresh = self.last_refresh.lock().unwrap().clone();
-        log("last refresh ok");
         ShieldStatus {
-            enabled,
-            rules,
-            blocked,
-            custom_rules: custom_len,
-            rules_list,
-            last_refresh,
+            enabled: self.enabled.load(Ordering::Relaxed),
+            rules: self.rules_count.load(Ordering::Relaxed),
+            blocked: self.blocked.load(Ordering::Relaxed),
+            custom_rules: self.custom_rules.lock().unwrap().len(),
+            rules_list: self.custom_rules.lock().unwrap().clone(),
+            last_refresh: self.last_refresh.lock().unwrap().clone(),
             note: "Blokada popupów i filtrów kosmetycznych (EasyList). Blokada żądań sieciowych wymaga API WebView2 WebResourceRequested, niedostępnego w wry 0.53."
                 .to_string(),
         }

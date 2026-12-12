@@ -138,27 +138,7 @@ fn main() -> wry::Result<()> {
         )?;
     *shared.panel.borrow_mut() = Some(panel);
 
-    {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(database::data_dir().join("ipc.log"))
-        {
-            let _ = writeln!(f, "[main] before new_tab");
-        }
-    }
     shared.new_tab(start_url);
-    {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(database::data_dir().join("ipc.log"))
-        {
-            let _ = writeln!(f, "[main] after new_tab");
-        }
-    }
     shared.push_state();
 
     // Pierwsze uruchomienie bez cache filtrów — pobierz Shield w tle.

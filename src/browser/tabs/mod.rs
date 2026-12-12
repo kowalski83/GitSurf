@@ -40,7 +40,7 @@ pub fn content_rect(shared: &BrowserShared) -> Rect {
     };
     Rect {
         position: PhysicalPosition {
-            x: 0,
+            x: panel_w as i32,
             y: top as i32,
         }
         .into(),
@@ -61,17 +61,6 @@ pub fn hidden_rect() -> Rect {
 
 impl BrowserShared {
     pub fn new_tab(self: &Rc<Self>, url: Option<String>) {
-        fn dbg(msg: &str) {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-            {
-                use std::io::Write;
-                let _ = writeln!(f, "[new_tab] {msg}");
-            }
-        }
-        dbg("start");
         let id = self.alloc_id();
         let start_url = url
             .filter(|u| !u.trim().is_empty())
@@ -523,7 +512,7 @@ impl BrowserShared {
                     .into(),
                 }
             } else if open {
-                let (w, h) = self
+                let (_, h) = self
                     .window
                     .borrow()
                     .as_ref()
@@ -534,11 +523,7 @@ impl BrowserShared {
                     .unwrap_or((1280, 800));
                 let top = self.chrome_height.get() as i32;
                 Rect {
-                    position: PhysicalPosition {
-                        x: w.saturating_sub(crate::browser::PANEL_WIDTH) as i32,
-                        y: top,
-                    }
-                    .into(),
+                    position: PhysicalPosition { x: 0, y: top }.into(),
                     size: PhysicalSize {
                         width: crate::browser::PANEL_WIDTH,
                         height: h.saturating_sub(top as u32),

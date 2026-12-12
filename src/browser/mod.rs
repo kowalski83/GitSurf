@@ -107,15 +107,6 @@ impl BrowserShared {
     }
 
     pub fn push_state(self: &Rc<Self>) {
-        {
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-                .unwrap();
-            use std::io::Write;
-            let _ = writeln!(f, "[push_state] enter");
-        }
         let json = {
             let tabs = self.tabs.borrow();
             let downloads = self.downloads.borrow();
@@ -123,15 +114,6 @@ impl BrowserShared {
             let settings = self.settings.borrow();
             let panel_section = self.panel_section.borrow();
             let active_idx = self.active_tab.get();
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] borrows ok, tabs={}", tabs.len());
-            }
             let tab_views: Vec<TabView> = tabs
                 .iter()
                 .enumerate()
@@ -146,91 +128,26 @@ impl BrowserShared {
                 })
                 .collect();
             let active_id = tabs.get(active_idx).map(|t| t.id).unwrap_or(0);
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] tab_views ok");
-            }
-            let history = crate::history::recent(&self.db, 150);
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] history ok n={}", history.len());
-            }
-            let bookmarks = crate::bookmarks::all(&self.db);
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] bookmarks ok n={}", bookmarks.len());
-            }
-            let shield_status = self.shield.status();
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] shield ok");
-            }
             let state = StateView {
                 tabs: tab_views,
                 active_tab: active_id,
                 downloads: &downloads,
                 videos: &videos,
-                history,
-                bookmarks,
+                history: crate::history::recent(&self.db, 150),
+                bookmarks: crate::bookmarks::all(&self.db),
                 settings: &settings,
-                shield: shield_status,
+                shield: self.shield.status(),
                 panel_open: self.panel_open.get(),
                 panel_section: &panel_section,
                 notice: self.notice.borrow().clone(),
             };
-            let out = serde_json::to_string(&state)
-                .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[],\"videos\":[]}".to_string());
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] serialized len={}", out.len());
-            }
-            out
+            serde_json::to_string(&state)
+                .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[],\"videos\":[]}".to_string())
         };
         let json = json.replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
         let js = format!("window.__gitsurfSetState&&window.__gitsurfSetState({json})");
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::database::data_dir().join("ipc.log"))
-        {
-            use std::io::Write;
-            let _ = writeln!(f, "[push_state] json_len={}", json.len());
-        }
         if let Some(chrome) = self.chrome.borrow().as_ref() {
-            let r = chrome.evaluate_script(&js);
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-            {
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] chrome eval: {:?}", r.is_ok());
-            }
+            let _ = chrome.evaluate_script(&js);
         }
         if let Some(panel) = self.panel.borrow().as_ref() {
             let _ = panel.evaluate_script(&js);
@@ -323,15 +240,6 @@ pub fn ui_ipc_handler(shared: Rc<BrowserShared>) -> impl Fn(wry::http::Request<S
 }
 
 pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
-    {
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::database::data_dir().join("ipc.log"))
-            .unwrap();
-        use std::io::Write;
-        let _ = writeln!(f, "[handle] action={}", msg.action);
-    }
     match msg.action.as_str() {
         "navigate" => {
             if let Some(raw) = msg.value {
