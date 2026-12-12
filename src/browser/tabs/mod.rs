@@ -258,6 +258,7 @@ impl BrowserShared {
             "videos_dl" => "Pobrane filmy",
             "extensions" => "Rozszerzenia",
             "help" => "Pomoc",
+            "about" => "O programie",
             _ => "Biblioteka",
         }
         .to_string();
@@ -502,7 +503,10 @@ impl BrowserShared {
         if self.settings_tab_id.get() == Some(id) {
             self.settings_tab_id.set(None);
         }
-        {
+        if self.library_tab_id.get() == Some(id) {
+            self.library_tab_id.set(None);
+        }
+        let removed_pos = {
             let mut tabs = self.tabs.borrow_mut();
             if let Some(pos) = tabs.iter().position(|t| t.id == id) {
                 let tab = tabs.remove(pos);
@@ -515,15 +519,34 @@ impl BrowserShared {
                     },
                 );
                 closed.truncate(10);
+                Some(pos)
+            } else {
+                None
             }
-        }
+        };
         if self.tabs.borrow().is_empty() {
             let _ = self.proxy.send_event(crate::browser::UiEvent::NewTab(None));
             return;
         }
+        let len = self.tabs.borrow().len();
         if was_active {
-            let len = self.tabs.borrow().len();
-            self.active_tab.set(len.saturating_sub(1).min(self.active_tab.get()));
+            // Zamknięto aktywną — przeskocz na sąsiednią (poprzednią
+            // pozycję, przyciętą do zakresu).
+            self.active_tab
+                .set(len.saturating_sub(1).min(self.active_tab.get()));
+        } else if let Some(pos) = removed_pos {
+            // Zamknięto kartę PRZED aktywną — indeks aktywnej się
+            // przesuwa, inaczej wskazywałby poza zakres i żadna karta
+            // by się nie pokazała (białe tło).
+            let cur = self.active_tab.get();
+            if pos < cur {
+                self.active_tab.set(cur.saturating_sub(1).min(len.saturating_sub(1)));
+            }
+        }
+        // Zawsze przytnij indeks do zakresu (bezpieczeństwo).
+        let cur = self.active_tab.get();
+        if cur >= len {
+            self.active_tab.set(len.saturating_sub(1));
         }
         self.mark_session_dirty();
         self.relayout();

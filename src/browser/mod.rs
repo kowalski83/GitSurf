@@ -28,7 +28,6 @@ pub enum UiEvent {
     DownloadsTab,
     SettingsTab,
     LibraryTab(String),
-    AboutOverlay,
     CredPrompt,
     ToggleMenu,
 }
@@ -632,10 +631,12 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                         .proxy
                         .send_event(UiEvent::LibraryTab(section));
                 }
-                // „O programie” tworzy WebView2 — w callbacku IPC to
-                // deadlock, delegujemy do pętli zdarzeń.
+                // „O programie” też jako karta Biblioteki (jak pozostałe
+                // pozycje) — overlay about_wv pozostaje nieużywany.
                 "about" => {
-                    let _ = shared.proxy.send_event(UiEvent::AboutOverlay);
+                    let _ = shared
+                        .proxy
+                        .send_event(UiEvent::LibraryTab(section));
                 }
                 _ => shared.open_panel(section),
             }

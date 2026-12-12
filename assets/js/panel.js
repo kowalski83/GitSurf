@@ -312,7 +312,7 @@ function render(){
   applyTheme();
   if(!FORCED&&state.panel_section&&state.panel_section!==section){section=state.panel_section}
   if(section==='downloads')section='videos';
-  document.body.classList.toggle('about-mode',section==='about');
+  document.body.classList.toggle('about-mode',section==='about'&&!FORCED);
   document.body.classList.toggle('menu-mode',section==='menu');
   renderNav();
   const body=$('pbody');

@@ -260,9 +260,6 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(UiEvent::LibraryTab(section)) => {
                 shared_loop.open_library(section);
             }
-            Event::UserEvent(UiEvent::AboutOverlay) => {
-                shared_loop.open_panel("about".to_string());
-            }
             Event::UserEvent(UiEvent::CredPrompt) => {
                 shared_loop.refresh_cred_overlay();
             }
