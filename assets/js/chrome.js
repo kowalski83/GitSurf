@@ -60,5 +60,13 @@ function renderTabs(){
   }
 }
 
-window.__gitsurfSetState=function(s){state=Object.assign(state,s||{});renderTabs()};
+function applyTheme(){
+  const t=(state.settings&&state.settings.theme)||'dark';
+  let dark=t==='dark';
+  if(t==='light')dark=false;
+  else if(t==='system')dark=!(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.dataset.theme=dark?'dark':'light';
+}
+
+window.__gitsurfSetState=function(s){state=Object.assign(state,s||{});applyTheme();renderTabs()};
 send('refresh_state');

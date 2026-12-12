@@ -1,7 +1,11 @@
 use crate::database::{Bookmark, Db};
 
-pub fn add(db: &Db, url: &str, title: &str) -> bool {
-    db.bookmark_add(url, title, "")
+pub fn add_with_folder(db: &Db, url: &str, title: &str, folder: &str) -> bool {
+    db.bookmark_add(url, title, folder)
+}
+
+pub fn update(db: &Db, id: i64, title: &str, folder: &str) {
+    db.bookmark_update(id, title, folder);
 }
 
 pub fn remove(db: &Db, id: i64) {

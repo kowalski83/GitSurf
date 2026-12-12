@@ -56,12 +56,20 @@ pub const SCAN_JS: &str = r#"
   }
   function shortcuts() {
     document.addEventListener('keydown', e => {
-      if (e.ctrlKey && !e.shiftKey && !e.altKey) {
+      if (e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (['t','w','l','r','n'].includes(k)) {
-          e.preventDefault();
-          try { window.ipc.postMessage(JSON.stringify({ action: 'shortcut', value: k })); } catch (err) {}
-        }
+        try {
+          if (e.shiftKey && k === 't') {
+            e.preventDefault();
+            window.ipc.postMessage(JSON.stringify({ action: 'shortcut', value: 'restore' }));
+          } else if (e.key === 'Tab') {
+            e.preventDefault();
+            window.ipc.postMessage(JSON.stringify({ action: 'shortcut', value: e.shiftKey ? 'prev_tab' : 'next_tab' }));
+          } else if (!e.shiftKey && ['t','w','l','r','n'].includes(k)) {
+            e.preventDefault();
+            window.ipc.postMessage(JSON.stringify({ action: 'shortcut', value: k }));
+          }
+        } catch (err) {}
       }
     }, true);
   }

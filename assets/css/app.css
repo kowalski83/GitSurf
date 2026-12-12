@@ -133,3 +133,49 @@ select:focus,input[type=text].set:focus{border-color:#7c6cf688}
 .pmenu .mi:hover{background:#ffffff0d}
 .pmenu .mi svg{width:15px;height:15px;color:var(--accent2);flex-shrink:0}
 .pmenu .mi-sep{height:1px;background:var(--line);margin:4px 8px}
+
+/* ===== JASNY MOTYW ===== */
+:root[data-theme="light"]{
+  --bg:#f3f4f9;--bg2:#ffffff;--bg3:#ffffff;--line:#00000014;--text:#1d2130;--muted:#6b7280;
+  --accent:#6d5ae0;--accent2:#3b82f6;--ok:#16a34a;--warn:#b45309;--bad:#dc2626;
+}
+:root[data-theme="light"] html,body{background:var(--bg)}
+:root[data-theme="light"] ::-webkit-scrollbar-thumb{background:#c3c7d6}
+:root[data-theme="light"] .top{background:linear-gradient(90deg,#ffffff,#f1f2f8)}
+:root[data-theme="light"] .navrow{background:#f8f9fd}
+:root[data-theme="light"] .tab{background:#e9ebf3;color:#3c4157;border-color:#00000010}
+:root[data-theme="light"] .tab:hover{background:#dfe2ee}
+:root[data-theme="light"] .tab.active{background:#fff;color:#14172a;border-color:#00000022}
+:root[data-theme="light"] .tab .x{color:#8a90a5}
+:root[data-theme="light"] .plus{background:#e9ebf3;color:#6b7280}
+:root[data-theme="light"] .plus:hover{background:#dfe2ee;color:#14172a}
+:root[data-theme="light"] .address{background:#fff}
+:root[data-theme="light"] .go{color:#3b5bdb}
+:root[data-theme="light"] .status{background:#eceef5}
+:root[data-theme="light"] .icon{color:#5b6076}
+:root[data-theme="light"] .icon:hover{background:#e4e6f0;color:#14172a}
+:root[data-theme="light"] input::placeholder{color:#9aa0b5}
+:root[data-theme="light"] .panel{background:#f7f8fc}
+:root[data-theme="light"] .pnav{background:#eef0f6}
+:root[data-theme="light"] .pnav button{color:#6b7280}
+:root[data-theme="light"] .pnav button:hover{background:#00000008;color:#1d2130}
+:root[data-theme="light"] .item{background:#fff}
+:root[data-theme="light"] .btn{background:#fff}
+:root[data-theme="light"] .btn:hover{background:#eef0f6;color:#14172a}
+:root[data-theme="light"] .mini-btns button{background:#fff}
+:root[data-theme="light"] .mini-btns button:hover{background:#eef0f6;color:#14172a}
+:root[data-theme="light"] select,input[type=text].set{background:#fff}
+:root[data-theme="light"] .toggle{background:#d4d7e2}
+:root[data-theme="light"] .toggle::after{background:#fff}
+:root[data-theme="light"] .hist-item:hover{background:#00000008}
+:root[data-theme="light"] .empty{border-color:#00000014}
+:root[data-theme="light"] .notice{background:#6d5ae01c;border-color:#6d5ae044;color:#4c3fb8}
+:root[data-theme="light"] .menu{background:#fffffff2}
+:root[data-theme="light"] .menu button{color:#2a2e45}
+:root[data-theme="light"] .menu button:hover{background:#00000008}
+:root[data-theme="light"] .menu-mode,.about-mode{background:#fffffff2}
+:root[data-theme="light"] .pmenu .mi{color:#2a2e45}
+:root[data-theme="light"] .pmenu .mi:hover{background:#00000008}
+:root[data-theme="light"] .about-card{background:#fff}
+:root[data-theme="light"] .spin{border-color:#00000018;border-top-color:var(--accent)}
+:root[data-theme="light"] .bar{background:#00000010}

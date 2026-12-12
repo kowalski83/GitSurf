@@ -337,3 +337,29 @@ pub fn unique_path(dir: &PathBuf, name: &str) -> PathBuf {
     }
     candidate
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unique_path_avoids_overwrite() {
+        let dir = std::env::temp_dir().join(format!("gitsurf-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = unique_path(&dir, "plik.txt");
+        std::fs::write(&first, b"x").unwrap();
+        let second = unique_path(&dir, "plik.txt");
+        assert_ne!(first, second);
+        assert!(second.to_string_lossy().contains("(1)"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unique_path_no_ext() {
+        let dir = std::env::temp_dir().join(format!("gitsurf-test2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = unique_path(&dir, "README");
+        assert_eq!(p.file_name().unwrap(), "README");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

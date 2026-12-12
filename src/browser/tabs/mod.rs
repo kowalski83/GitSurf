@@ -383,7 +383,9 @@ impl BrowserShared {
             }
         };
         if let Some(c) = closed {
+            let label = if c.title.is_empty() { c.url.clone() } else { c.title.clone() };
             self.new_tab(Some(c.url));
+            self.set_notice(&format!("Przywrócono: {label}"));
         }
     }
 
@@ -701,4 +703,45 @@ pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> S
         return settings.search_url(value);
     }
     format!("https://{value}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_empty_goes_to_google() {
+        let s = crate::settings::Settings::default();
+        assert_eq!(normalize_tab_url("", &s), "https://www.google.com");
+        assert_eq!(normalize_tab_url("   ", &s), "https://www.google.com");
+    }
+
+    #[test]
+    fn url_keeps_scheme() {
+        let s = crate::settings::Settings::default();
+        assert_eq!(
+            normalize_tab_url("https://example.com/a?b=1", &s),
+            "https://example.com/a?b=1"
+        );
+        assert_eq!(
+            normalize_tab_url("http://example.com", &s),
+            "http://example.com"
+        );
+    }
+
+    #[test]
+    fn url_bare_domain_gets_https() {
+        let s = crate::settings::Settings::default();
+        assert_eq!(normalize_tab_url("example.com", &s), "https://example.com");
+        assert_eq!(normalize_tab_url("  wiki.rs  ", &s), "https://wiki.rs");
+    }
+
+    #[test]
+    fn url_query_uses_search_engine() {
+        let mut s = crate::settings::Settings::default();
+        s.search_engine = "bing".to_string();
+        let url = normalize_tab_url("hello world", &s);
+        assert!(url.starts_with("https://www.bing.com/search?q="));
+        assert!(url.contains("hello%20world"));
+    }
 }

@@ -340,6 +340,53 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 }
             }
         }
+        "remove_shield_rule" => {
+            if let Some(rule) = msg.value {
+                let rule = rule.trim().to_string();
+                if !rule.is_empty() {
+                    shared.shield.remove_custom_rule(&rule);
+                    let all: Vec<String> =
+                        shared.shield.custom_rules.lock().unwrap().clone();
+                    shared.db.setting_set("shield_custom", &all.join("\n"));
+                    shared.apply_shield_to_tabs();
+                    shared.push_state();
+                }
+            }
+        }
+        "export_settings" => {
+            match shared.settings.borrow().export_json() {
+                Ok(text) => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Ustawienia GitSurf", &["json"])
+                        .set_file_name("gitsurf-settings.json")
+                        .save_file()
+                    {
+                        if std::fs::write(&path, text).is_ok() {
+                            shared.set_notice("Ustawienia wyeksportowane");
+                        }
+                    }
+                }
+                Err(e) => shared.set_notice(&format!("Błąd eksportu: {e}")),
+            }
+        }
+        "import_settings" => {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Ustawienia GitSurf", &["json"])
+                .pick_file()
+            {
+                match std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| {
+                        crate::settings::Settings::import_json(&shared.db, &text)
+                    }) {
+                    Ok(s) => {
+                        *shared.settings.borrow_mut() = s;
+                        shared.set_notice("Ustawienia zaimportowane");
+                    }
+                    Err(e) => shared.set_notice(&format!("Błąd importu: {e}")),
+                }
+            }
+        }
         "shortcut" => {
             if let Some(key) = msg.value {
                 shared.handle_shortcut(&key);
@@ -381,11 +428,34 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             shared.push_state();
         }
         "add_bookmark" => {
+            let folder = msg
+                .value
+                .as_deref()
+                .map(|v| {
+                    serde_json::from_str::<serde_json::Value>(v)
+                        .ok()
+                        .and_then(|j| j.get("folder").and_then(|f| f.as_str()).map(|s| s.to_string()))
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .unwrap_or_default();
             let tabs = shared.tabs.borrow();
             if let Some(tab) = tabs.get(shared.active_tab.get()) {
                 let title = if tab.title.is_empty() { &tab.url } else { &tab.title };
-                crate::bookmarks::add(&shared.db, &tab.url, title);
+                crate::bookmarks::add_with_folder(&shared.db, &tab.url, title, &folder);
                 shared.set_notice("Dodano do zakładek");
+            }
+        }
+        "update_bookmark" => {
+            if let Some(raw) = msg.value {
+                if let Ok(kv) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    let id = kv.get("id").and_then(|v| v.as_i64());
+                    let title = kv.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                    let folder = kv.get("folder").and_then(|v| v.as_str()).unwrap_or("");
+                    if let Some(id) = id {
+                        crate::bookmarks::update(&shared.db, id, title, folder);
+                        shared.push_state();
+                    }
+                }
             }
         }
         "remove_bookmark" => {
@@ -550,6 +620,10 @@ fn apply_setting(shared: &Rc<BrowserShared>, key: &str, value: &str) {
         }
         "clear_history_on_exit" => {
             shared.settings.borrow_mut().clear_history_on_exit =
+                value == "true" || value == "1";
+        }
+        "auto_open_download" => {
+            shared.settings.borrow_mut().auto_open_download =
                 value == "true" || value == "1";
         }
         _ => return,

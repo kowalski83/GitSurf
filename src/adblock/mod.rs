@@ -37,6 +37,11 @@ impl Shield {
         }
     }
 
+    pub fn remove_custom_rule(&self, selector: &str) {
+        let mut rules = self.custom_rules.lock().unwrap();
+        rules.retain(|r| r != selector);
+    }
+
     /// Skrypt wstrzykiwany do stron: dodaje <style> z regułami kosmetycznymi.
     pub fn inject_script(&self) -> String {
         let mut css = self.css.lock().unwrap().clone();
@@ -76,6 +81,7 @@ pub struct ShieldStatus {
     pub rules: usize,
     pub blocked: usize,
     pub custom_rules: usize,
+    pub rules_list: Vec<String>,
     pub last_refresh: Option<String>,
     pub note: String,
 }
@@ -87,6 +93,7 @@ impl Shield {
             rules: self.rules_count.load(Ordering::Relaxed),
             blocked: self.blocked.load(Ordering::Relaxed),
             custom_rules: self.custom_rules.lock().unwrap().len(),
+            rules_list: self.custom_rules.lock().unwrap().clone(),
             last_refresh: self.last_refresh.lock().unwrap().clone(),
             note: "Blokada popupów i filtrów kosmetycznych (EasyList). Blokada żądań sieciowych wymaga API WebView2 WebResourceRequested, niedostępnego w wry 0.53."
                 .to_string(),
@@ -168,4 +175,36 @@ fn chrono_like_now() -> String {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     format!("{secs}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cosmetic_valid_selectors() {
+        assert!(is_valid_cosmetic(".ad-banner"));
+        assert!(is_valid_cosmetic("#ads"));
+        assert!(is_valid_cosmetic("div[class^='sponsored']"));
+        assert!(is_valid_cosmetic("[data-ad]"));
+    }
+
+    #[test]
+    fn cosmetic_rejects_invalid() {
+        assert!(!is_valid_cosmetic(""));
+        assert!(!is_valid_cosmetic("##.double"));
+        assert!(!is_valid_cosmetic("https://example.com##.ad"));
+        assert!(!is_valid_cosmetic("{bad}"));
+        assert!(!is_valid_cosmetic(&"x".repeat(201)));
+    }
+
+    #[test]
+    fn shield_custom_rules_add_remove() {
+        let s = Shield::new(true);
+        s.add_custom_rule(".moj-reklam");
+        s.add_custom_rule(".moj-reklam"); // duplikat
+        assert_eq!(s.custom_rules.lock().unwrap().len(), 1);
+        s.remove_custom_rule(".moj-reklam");
+        assert!(s.custom_rules.lock().unwrap().is_empty());
+    }
 }

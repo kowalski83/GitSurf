@@ -159,7 +159,7 @@ fn main() -> wry::Result<()> {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(UiEvent::Download(u)) => {
-                {
+                let finished_path = {
                     let mut dl = shared_loop.downloads.borrow_mut();
                     if let Some(item) = dl.iter_mut().find(|d| d.id == u.id) {
                         let keep_progress = u.downloaded == 0
@@ -170,8 +170,22 @@ fn main() -> wry::Result<()> {
                             item.total = u.total;
                         }
                         item.speed = u.speed;
-                        item.status = u.status;
+                        item.status = u.status.clone();
                         item.error = u.error;
+                        if u.status == "ukończono" {
+                            Some(item.path.clone())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some(path) = finished_path {
+                    if shared_loop.settings.borrow().auto_open_download {
+                        let _ = std::process::Command::new("cmd")
+                            .args(["/c", "start", "", &path])
+                            .spawn();
                     }
                 }
                 shared_loop.push_state();
@@ -240,5 +254,4 @@ fn main() -> wry::Result<()> {
             _ => {}
         }
     });
-    Ok(())
 }

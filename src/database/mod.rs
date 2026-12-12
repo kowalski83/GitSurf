@@ -104,6 +104,14 @@ impl Db {
         .is_ok()
     }
 
+    pub fn bookmark_update(&self, id: i64, title: &str, folder: &str) {
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute(
+            "UPDATE bookmarks SET title = ?1, folder = ?2 WHERE id = ?3",
+            params![title, folder, id],
+        );
+    }
+
     pub fn bookmark_remove(&self, id: i64) {
         let conn = self.conn.lock().unwrap();
         let _ = conn.execute("DELETE FROM bookmarks WHERE id = ?1", params![id]);

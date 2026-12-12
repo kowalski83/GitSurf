@@ -1,6 +1,14 @@
 let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null};
 let section=state.panel_section||'downloads';
 const $=id=>document.getElementById(id);
+const VIDEO_EXT=/\.(mp4|webm|mkv|avi|mov|m4v|ts|m3u8|mpd)(\?|#|$)/i;
+function applyTheme(){
+  const t=(state.settings&&state.settings.theme)||'dark';
+  let dark=t==='dark';
+  if(t==='light')dark=false;
+  else if(t==='system')dark=!(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.dataset.theme=dark?'dark':'light';
+}
 const ICONS={
  downloads:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/></svg>',
  videos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/></svg>',
@@ -8,9 +16,11 @@ const ICONS={
  bookmarks:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg>',
  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1m0-14.2l-2.1 2.1m-10 10l-2.1 2.1"/></svg>',
  about:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>',
- extensions:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 7l3 3-8 8H6v-3l8-8z"/></svg>'
+ extensions:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 7l3 3-8 8H6v-3l8-8z"/></svg>',
+ videos_dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3V9z"/></svg>',
+ shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>'
 };
-const SECTIONS=[['videos','Pobrane filmy / Video Detector'],['history','Historia'],['bookmarks','Zakładki'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie']];
+const SECTIONS=[['videos','Video Detector'],['videos_dl','Pobrane filmy'],['history','Historia'],['bookmarks','Zakładki'],['shield','GitSurf Shield'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie']];
 
 function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -21,7 +31,7 @@ function hostOf(u){try{return new URL(u).hostname}catch(e){return u}}
 
 function renderNav(){
   $('pnav').innerHTML=SECTIONS.map(([id,label])=>{
-    const cnt=id==='downloads'?state.downloads.length:id==='videos'?state.videos.length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
+    const cnt=id==='downloads'?state.downloads.length:id==='videos'?state.videos.length:id==='videos_dl'?state.downloads.filter(d=>VIDEO_EXT.test(d.name)||VIDEO_EXT.test(d.url)).length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
     return `<button class="${section===id?'active':''}" data-sec="${id}">${ICONS[id]}${label}${cnt?`<span class="cnt">${cnt}</span>`:''}</button>`;
   }).join('');
   $('pnav').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{send('open_panel',b.dataset.sec)}));
@@ -78,26 +88,83 @@ function renderVideos(){
     <div class="pactions"><button class="btn small" onclick="send('clear_videos')">Wyczyść</button></div></div>${noticeHtml()}${body}`;
 }
 
+function renderVideosDl(){
+  const list=state.downloads.filter(d=>VIDEO_EXT.test(d.name)||VIDEO_EXT.test(d.url)).slice().reverse();
+  const body=list.length?list.map(d=>{
+    const pct=d.total?Math.min(100,Math.round(d.downloaded/d.total*100)):null;
+    return `<div class="item">
+      <div class="r1"><span class="kind MP4">Wideo</span><span class="name" title="${esc(d.path)}">${esc(d.name)}</span></div>
+      <div class="r2">${esc(shortUrl(d.url))} · ${fmtSize(d.downloaded)}${d.total?' / '+fmtSize(d.total):''} ${fmtSpeed(d.speed)}</div>
+      ${pct!=null?`<div class="bar"><i style="width:${pct}%"></i></div>`:''}
+      <div class="r3">${statusHtml(d.status)}${d.error?`<span class="st st-bad">${esc(d.error)}</span>`:''}${dlActions(d)}</div>
+    </div>`;
+  }).join(''):'<div class="empty">Brak pobranych plików wideo.<br>Filmy MP4/WebM/MKV i strumienie HLS/DASH pojawią się tutaj.</div>';
+  return `<div class="phead"><div><h2>Pobrane filmy</h2><div class="sub">Pliki wideo z menedżera pobierania</div></div></div>${noticeHtml()}${body}`;
+}
+
+function renderShield(){
+  const sh=state.shield||{};
+  const rules=sh.rules_list||[];
+  const body=`
+    <div class="item" style="display:block">
+      <div class="setrow"><div><div class="lab">Ochrona GitSurf Shield</div><div class="desc">${sh.enabled?'Włączona':'Wyłączona'} · ${sh.rules||0} reguł filtrów · zablokowano: ${sh.blocked||0} popupów</div></div>
+        <span style="display:flex;gap:8px;align-items:center"><button class="toggle ${sh.enabled?'on':''}" onclick="send('toggle_shield')"></button><button class="btn small" onclick="send('refresh_filters')">Odśwież filtry</button></span></div>
+      <div class="setrow"><div><div class="lab">Ostatnia aktualizacja</div><div class="desc">${esc(sh.last_refresh||'filtry niepobrane')}</div></div></div>
+      <div class="setrow"><div><div class="lab">Zakres ochrony</div><div class="desc">${esc(sh.note||'')}</div></div></div>
+    </div>
+    <div class="item" style="display:block">
+      <div class="lab" style="margin-bottom:8px">Własne reguły (${rules.length})</div>
+      <div style="display:flex;gap:7px;margin-bottom:10px"><input type="text" class="set" id="shieldRule2" placeholder="np. .reklama, #ads" style="flex:1" onkeydown="if(event.key==='Enter')addShieldRule2()"><button class="btn small" onclick="addShieldRule2()">Dodaj</button></div>
+      ${rules.length?rules.map(r=>`<div class="hist-item"><div style="flex:1;min-width:0;font-family:monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis">${esc(r)}</div><button class="btn small" onclick="send('remove_shield_rule','${esc(r).replace(/'/g,"\\'")}')">Usuń</button></div>`).join(''):'<div class="desc">Brak własnych reguł.</div>'}
+    </div>`;
+  return `<div class="phead"><div><h2>GitSurf Shield</h2><div class="sub">Blokada reklam i trackerów</div></div></div>${noticeHtml()}${body}`;
+}
+function addShieldRule2(){const i=document.getElementById('shieldRule2');if(i&&i.value.trim()){send('add_shield_rule',i.value.trim());i.value=''}}
+
 let histQuery='';
+let histRange='all';
 function renderHistory(){
   const q=histQuery.toLowerCase();
-  const list=state.history.filter(h=>!q||h.url.toLowerCase().includes(q)||(h.title||'').toLowerCase().includes(q));
+  const now=Math.floor(Date.now()/1000);
+  const cut=histRange==='today'?now-86400:histRange==='week'?now-7*86400:histRange==='month'?now-30*86400:0;
+  const list=state.history.filter(h=>(!cut||h.visited_at>=cut)&&(!q||h.url.toLowerCase().includes(q)||(h.title||'').toLowerCase().includes(q)));
   const body=list.length?list.map(h=>`<div class="hist-item" onclick="send('navigate','${esc(h.url).replace(/'/g,"\\'")}')">
       <div style="flex:1;min-width:0"><div class="h-title">${esc(h.title||h.url)}</div><div class="h-url">${esc(h.url)}</div></div>
       <button class="btn small" onclick="event.stopPropagation();send('delete_history','${h.id}')">Usuń</button>
     </div>`).join(''):'<div class="empty">Historia jest pusta.</div>';
   return `<div class="phead"><div><h2>Historia</h2><div class="sub">${list.length} z ${state.history.length} wpisów</div></div>
-    <div class="pactions"><input type="text" class="set" style="width:130px" placeholder="Szukaj…" value="${esc(histQuery)}" oninput="histQuery=this.value;render()"><button class="btn small" onclick="send('clear_history')">Wyczyść</button></div></div>${body}`;
+    <div class="pactions"><select onchange="histRange=this.value;render()"><option value="all" ${histRange==='all'?'selected':''}>Cały okres</option><option value="today" ${histRange==='today'?'selected':''}>Dzisiaj</option><option value="week" ${histRange==='week'?'selected':''}>Ostatni tydzień</option><option value="month" ${histRange==='month'?'selected':''}>Ostatni miesiąc</option></select><input type="text" class="set" style="width:110px" placeholder="Szukaj…" value="${esc(histQuery)}" oninput="histQuery=this.value;render()"><button class="btn small" onclick="send('clear_history')">Wyczyść</button></div></div>${body}`;
 }
 
+let bmEdit=null;
+let bmFolder='';
+function saveBookmark(b){
+  send('update_bookmark',JSON.stringify({id:b.id,title:b._t!==undefined?b._t:b.title,folder:b._f!==undefined?b._f:(b.folder||'')}));
+  bmEdit=null;
+}
 function renderBookmarks(){
-  const list=state.bookmarks;
-  const body=list.length?list.map(b=>`<div class="hist-item" onclick="send('navigate','${esc(b.url).replace(/'/g,"\\'")}')">
-      <div style="flex:1;min-width:0"><div class="h-title">${esc(b.title||b.url)}</div><div class="h-url">${esc(b.url)}</div></div>
-      <button class="btn small" onclick="event.stopPropagation();send('remove_bookmark','${b.id}')">Usuń</button>
-    </div>`).join(''):'<div class="empty">Brak zakładek.<br>Dodaj bieżącą stronę lub zaimportuj plik.</div>';
-  return `<div class="phead"><div><h2>Zakładki</h2><div class="sub">${list.length} zapisanych</div></div>
-    <div class="pactions"><button class="btn small primary" onclick="send('add_bookmark')">+ Bieżąca</button><button class="btn small" onclick="send('import_bookmarks')">Import…</button><button class="btn small" onclick="send('export_bookmarks')">Eksport…</button></div></div>${noticeHtml()}${body}`;
+  const list=state.bookmarks.slice().sort((a,b)=>((a.folder||'')+'|'+(a.title||a.url)).localeCompare((b.folder||'')+'|'+(b.title||b.url)));
+  let lastFolder=null,body='';
+  if(!list.length)body='<div class="empty">Brak zakładek.<br>Dodaj bieżącą stronę lub zaimportuj plik.</div>';
+  for(const b of list){
+    const f=b.folder||'';
+    if(f!==lastFolder){lastFolder=f;body+=`<div style="margin:12px 0 4px;font-size:10.5px;font-weight:800;letter-spacing:.8px;color:var(--muted);text-transform:uppercase">📁 ${esc(f||'Bez folderu')}</div>`}
+    if(bmEdit===b.id){
+      body+=`<div class="item" style="display:block">
+        <input type="text" class="set" style="width:100%;margin-bottom:7px" placeholder="Tytuł" value="${esc(b.title||'')}" oninput="state.bookmarks.find(x=>x.id===${b.id})._t=this.value">
+        <input type="text" class="set" style="width:100%;margin-bottom:8px" placeholder="Folder" value="${esc(f)}" oninput="state.bookmarks.find(x=>x.id===${b.id})._f=this.value">
+        <div class="mini-btns" style="margin-left:0"><button class="btn small primary" onclick='saveBookmark(state.bookmarks.find(x=>x.id===${b.id}))'>Zapisz</button><button class="btn small" onclick="bmEdit=null;render()">Anuluj</button></div>
+      </div>`;
+    }else{
+      body+=`<div class="hist-item" onclick="send('navigate','${esc(b.url).replace(/'/g,"\\'")}')">
+        <div style="flex:1;min-width:0"><div class="h-title">${esc(b.title||b.url)}</div><div class="h-url">${esc(b.url)}</div></div>
+        <button class="btn small" onclick="event.stopPropagation();bmEdit=${b.id};render()">Edytuj</button>
+        <button class="btn small" onclick="event.stopPropagation();send('remove_bookmark','${b.id}')">Usuń</button>
+      </div>`;
+    }
+  }
+  return `<div class="phead"><div><h2>Zakładki</h2><div class="sub">${list.length} zapisanych · ${new Set(list.map(b=>b.folder||'')).size} folderów</div></div>
+    <div class="pactions"><input type="text" class="set" style="width:90px" placeholder="Folder…" value="${esc(bmFolder)}" oninput="bmFolder=this.value"><button class="btn small primary" onclick="send('add_bookmark',JSON.stringify({folder:bmFolder}))">+ Bieżąca</button><button class="btn small" onclick="send('import_bookmarks')">Import…</button><button class="btn small" onclick="send('export_bookmarks')">Eksport…</button></div></div>${noticeHtml()}${body}`;
 }
 
 function renderExtensions(){
@@ -131,11 +198,13 @@ function renderMenu(){
     menuItem('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>','Nowe okno',`${act('new_window')};${close}`),
     '<div class="mi-sep"></div>',
     menuItem('<path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/>','Pobrane pliki',`${act('downloads_tab')};${close}`),
-    menuItem('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/>','Wykryte wideo',act('open_panel','videos')),
+    menuItem('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/>','Pobrane filmy',act('open_panel','videos_dl')),
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M10 2h4"/>','Video Detector',act('open_panel','videos')),
     '<div class="mi-sep"></div>',
     menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',act('open_panel','history')),
     menuItem('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',act('open_panel','bookmarks')),
     '<div class="mi-sep"></div>',
+    menuItem('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>','GitSurf Shield',act('open_panel','shield')),
     menuItem('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>','Rozszerzenia',act('open_panel','extensions')),
     menuItem('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>','Ustawienia',act('open_panel','settings')),
     menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>','O programie',act('open_panel','about')),
@@ -147,6 +216,7 @@ function render(){
   if(state.settings&&state.settings.accent){
     document.documentElement.style.setProperty('--accent',state.settings.accent);
   }
+  applyTheme();
   if(state.panel_section&&state.panel_section!==section){section=state.panel_section}
   if(section==='downloads')section='videos';
   document.body.classList.toggle('about-mode',section==='about');
@@ -156,6 +226,8 @@ function render(){
   if(section==='menu')body.innerHTML=renderMenu();
   else if(section==='downloads')body.innerHTML=renderDownloads();
   else if(section==='videos')body.innerHTML=renderVideos();
+  else if(section==='videos_dl')body.innerHTML=renderVideosDl();
+  else if(section==='shield')body.innerHTML=renderShield();
   else if(section==='history')body.innerHTML=renderHistory();
   else if(section==='bookmarks')body.innerHTML=renderBookmarks();
   else if(section==='extensions')body.innerHTML=renderExtensions();

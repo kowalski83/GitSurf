@@ -12,6 +12,7 @@ pub struct Settings {
     pub shield_enabled: bool,
     pub launch_at_startup: bool,
     pub clear_history_on_exit: bool,
+    pub auto_open_download: bool,
 }
 
 impl Default for Settings {
@@ -25,6 +26,7 @@ impl Default for Settings {
             shield_enabled: true,
             launch_at_startup: false,
             clear_history_on_exit: false,
+            auto_open_download: false,
         }
     }
 }
@@ -49,6 +51,17 @@ impl Settings {
         }
     }
 
+    pub fn export_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    pub fn import_json(db: &Db, text: &str) -> Result<Settings, String> {
+        let parsed: Settings =
+            serde_json::from_str(text).map_err(|e| format!("Nieprawidłowy plik ustawień: {e}"))?;
+        parsed.save(db);
+        Ok(parsed)
+    }
+
     pub fn search_url(&self, query: &str) -> String {
         let q = urlencoding(query);
         match self.search_engine.as_str() {
@@ -70,4 +83,38 @@ pub fn urlencoding(value: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urlencoding_escapes_spaces_and_unicode() {
+        assert_eq!(urlencoding("hello world"), "hello%20world");
+        assert_eq!(urlencoding("a+b"), "a%2Bb");
+        assert_eq!(urlencoding("zażółć"), "za%C5%BC%C3%B3%C5%82%C4%87");
+        assert_eq!(urlencoding("-_.~"), "-_.~");
+    }
+
+    #[test]
+    fn search_url_engines() {
+        let mut s = Settings::default();
+        s.search_engine = "google".to_string();
+        assert!(s.search_url("test").starts_with("https://www.google.com/search?q=test"));
+        s.search_engine = "bing".to_string();
+        assert!(s.search_url("test").starts_with("https://www.bing.com/search?q=test"));
+        s.search_engine = "duckduckgo".to_string();
+        assert!(s.search_url("test").starts_with("https://duckduckgo.com/?q=test"));
+    }
+
+    #[test]
+    fn settings_roundtrip_json() {
+        let s = Settings::default();
+        let json = s.export_json().unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.theme, s.theme);
+        assert_eq!(back.search_engine, s.search_engine);
+        assert_eq!(back.auto_open_download, s.auto_open_download);
+    }
 }
