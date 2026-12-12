@@ -29,7 +29,13 @@ fn main() -> wry::Result<()> {
         .iter()
         .position(|a| a == "--url")
         .and_then(|i| args.get(i + 1))
-        .cloned();
+        .cloned()
+        // Domyślna przeglądarka: Windows uruchamia exe z URL-em jako argumentem.
+        .or_else(|| {
+            args.iter()
+                .find(|a| a.starts_with("http://") || a.starts_with("https://"))
+                .cloned()
+        });
     // Okno prywatne: brak trwałego profilu WebView2, historii, sesji i haseł.
     let inprivate = args.iter().any(|a| a == "--inprivate");
     // Profil przeglądarki: --profile <id> (0 = Domyślny).
@@ -57,6 +63,9 @@ fn main() -> wry::Result<()> {
 
     let size = window.inner_size();
     set_window_icon(&window);
+    // Rejestracja protokołów http/https — w tle, by nie blokować UI
+    // (14 procesów reg.exe synchronicznie dało białe okno na kilka sekund).
+    std::thread::spawn(register_url_protocols);
 
     let db = database::Db::open_in(&profiles::data_dir_for(profile_id));
     let settings = settings::Settings::load(&db);
@@ -250,9 +259,14 @@ fn main() -> wry::Result<()> {
                 };
                 if let Some(path) = finished_path {
                     if shared_loop.settings.borrow().auto_open_download {
-                        let _ = std::process::Command::new("cmd")
-                            .args(["/c", "start", "", &path])
-                            .spawn();
+                        let mut c = std::process::Command::new("cmd");
+                        c.args(["/c", "start", "", &path]);
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            c.creation_flags(0x08000000);
+                        }
+                        let _ = c.spawn();
                     }
                 }
                 shared_loop.push_state();
@@ -425,3 +439,44 @@ fn set_window_icon(window: &tao::window::Window) {
 
 #[cfg(not(windows))]
 fn set_window_icon(_window: &tao::window::Window) {}
+
+/// Rejestruje GitSurf jako kandydata na domyślną przeglądarkę
+/// (protokoły http/https) — wzorzec Chrome/Firefox, klucze HKCU.
+/// Wersja MSIX ma to w manifeście; tu wpisy idą do prywatnego hive
+/// pakietu i są nieszkodliwe.
+#[cfg(windows)]
+fn register_url_protocols() {
+    use std::os::windows::process::CommandExt;
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    let exe = format!("\"{}\"", exe.display());
+    let icon = format!("{},0", exe);
+    let open_cmd = format!("{exe} \"%1\"");
+    let cmds: Vec<Vec<&str>> = vec![
+        vec!["add", r"HKCU\Software\Classes\GitSurf", "/ve", "/d", "URL:GitSurf Protocol", "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurf", "/v", "URL Protocol", "/d", "", "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurf", "/v", "DisplayName", "/d", "GitSurf Browser", "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurf", "/v", "DefaultIcon", "/d", icon.as_str(), "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurf\shell\open\command", "/ve", "/d", open_cmd.as_str(), "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurfHTML", "/ve", "/d", "GitSurfHTML Document", "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurfHTML", "/v", "DefaultIcon", "/d", icon.as_str(), "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurfHTML\shell\open\command", "/ve", "/d", open_cmd.as_str(), "/f"],
+        vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf", "/ve", "/d", "GitSurf Browser", "/f"],
+        vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities", "/v", "ApplicationName", "/d", "GitSurf Browser", "/f"],
+        vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities", "/v", "ApplicationDescription", "/d", "Przeglądarka internetowa GitSurf", "/f"],
+        vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities\URL Protocols", "/v", "http", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities\URL Protocols", "/v", "https", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\RegisteredApplications", "/v", "GitSurf", "/d", r"Software\Clients\StartMenuInternet\GitSurf\Capabilities", "/f"],
+    ];
+    for args in cmds {
+        let mut c = std::process::Command::new("reg");
+        c.args(&args);
+        c.creation_flags(0x08000000); // CREATE_NO_WINDOW — bez mrugania konsoli
+        let _ = c.output();
+    }
+}
+
+#[cfg(not(windows))]
+fn register_url_protocols() {}

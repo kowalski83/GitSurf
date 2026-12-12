@@ -253,9 +253,14 @@ impl Manager {
                 }
             }
             if success && size > 0 && shared.settings.borrow().auto_open_download {
-                let _ = std::process::Command::new("cmd")
-                    .args(["/c", "start", "", &file_path])
-                    .spawn();
+                let mut c = std::process::Command::new("cmd");
+                c.args(["/c", "start", "", &file_path]);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    c.creation_flags(0x08000000);
+                }
+                let _ = c.spawn();
             }
             shared.push_state();
         }

@@ -693,6 +693,14 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 let _ = std::process::Command::new(exe).arg("--inprivate").spawn();
             }
         }
+        "open_default_apps" => {
+            // Windows nie pozwala ustawić domyślnej przeglądarki
+            // programowo — otwieramy ustawienia dla użytkownika.
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/c", "start", "ms-settings:defaultapps"]);
+            no_console(&mut c);
+            let _ = c.spawn();
+        }
         "open_panel" => {
             let section = msg.value.unwrap_or_else(|| "videos".to_string());
             match section.as_str() {
@@ -1114,9 +1122,10 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                     .find(|d| d.id == id)
                     .map(|d| d.path.clone());
                 if let Some(p) = path {
-                    let _ = std::process::Command::new("cmd")
-                        .args(["/c", "start", "", &p])
-                        .spawn();
+                    let mut c = std::process::Command::new("cmd");
+                    c.args(["/c", "start", "", &p]);
+                    no_console(&mut c);
+                    let _ = c.spawn();
                 }
             }
         }
@@ -1229,22 +1238,68 @@ async fn probe_content_length(client: &reqwest::Client, url: &str) -> Option<u64
         .ok()
 }
 
+/// CREATE_NO_WINDOW — procesy konsolowe (reg.exe, cmd.exe) nie mrugają
+/// okienkiem terminala.
+#[cfg(windows)]
+fn no_console(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x08000000);
+}
+#[cfg(not(windows))]
+fn no_console(_cmd: &mut std::process::Command) {}
+
 fn set_launch_at_startup(enabled: bool) {
+    #[cfg(windows)]
+    if is_msix_packaged() {
+        set_launch_at_startup_msix(enabled);
+        return;
+    }
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(_) => return,
     };
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     if enabled {
-        let _ = std::process::Command::new("reg")
-            .args([
-                "add", key, "/v", "GitSurf", "/t", "REG_SZ", "/d",
-                &format!("\"{}\"", exe.display()), "/f",
-            ])
-            .output();
+        let mut c = std::process::Command::new("reg");
+        c.args([
+            "add", key, "/v", "GitSurf", "/t", "REG_SZ", "/d",
+            &format!("\"{}\"", exe.display()), "/f",
+        ]);
+        no_console(&mut c);
+        let _ = c.output();
     } else {
-        let _ = std::process::Command::new("reg")
-            .args(["delete", key, "/v", "GitSurf", "/f"])
-            .output();
+        let mut c = std::process::Command::new("reg");
+        c.args(["delete", key, "/v", "GitSurf", "/f"]);
+        no_console(&mut c);
+        let _ = c.output();
+    }
+}
+
+/// Czy aplikacja działa jako pakiet MSIX (a nie zwykły exe).
+#[cfg(windows)]
+fn is_msix_packaged() -> bool {
+    use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    unsafe {
+        let mut len = 0u32;
+        // ERROR_INSUFFICIENT_BUFFER (122) = spakowane; APPMODEL_ERROR_NO_PACKAGE = nie
+        let code = GetCurrentPackageFullName(&mut len, None);
+        code.0 == 122 || code.0 == 0
+    }
+}
+
+/// Autostart w wersji MSIX przez StartupTask (HKCU Run jest wirtualizowany).
+#[cfg(windows)]
+fn set_launch_at_startup_msix(enabled: bool) {
+    use windows::core::HSTRING;
+    use windows::ApplicationModel::StartupTask;
+    let task_id = HSTRING::from("GitSurfStartup");
+    let Ok(op) = StartupTask::GetAsync(&task_id) else { return };
+    let Ok(task) = op.get() else { return };
+    if enabled {
+        if let Ok(req) = task.RequestEnableAsync() {
+            let _ = req.get();
+        }
+    } else {
+        let _ = task.Disable();
     }
 }

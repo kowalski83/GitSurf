@@ -32,6 +32,9 @@ cargo build --release
 # 2. skompiluj instalator (wymaga Inno Setup 6)
 iscc installer.iss
 # wynik: installer\GitSurf-Setup-0.4.2.exe
+
+# 3. (opcjonalnie) pakiet MSIX dla Microsoft Store — patrz msix\README.md
+# wynik: installer\GitSurf-0.4.2.msix
 ```
 
 ## Co jest zaimplementowane

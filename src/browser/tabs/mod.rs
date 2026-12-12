@@ -477,6 +477,16 @@ impl BrowserShared {
                     // logowania zwracały stronę HTML zamiast pliku.
                     // Ustawiamy ResultFilePath na nasz folder pobierania.
                     if url.starts_with("http://") || url.starts_with("https://") {
+                        // WebView2 nie renderuje PDF — zamiast pobierać,
+                        // otwieramy wbudowany viewer pdf.js w nowej karcie.
+                        if is_pdf_url(&url) {
+                            let encoded = url::form_urlencoded::byte_serialize(url.as_bytes())
+                                .collect::<String>();
+                            shared_dl.new_tab(Some(format!(
+                                "https://mozilla.github.io/pdf.js/web/viewer.html?file={encoded}"
+                            )));
+                            return false;
+                        }
                         let name = path
                             .file_name()
                             .map(|n| n.to_string_lossy().to_string());
@@ -989,6 +999,20 @@ impl BrowserShared {
             _ => {}
         }
     }
+}
+
+/// Czy URL wskazuje na plik PDF (po rozszerzeniu w ścieżce).
+fn is_pdf_url(url: &str) -> bool {
+    url::Url::parse(url)
+        .ok()
+        .map(|u| {
+            u.path()
+                .rsplit('.')
+                .next()
+                .map(|e| e.eq_ignore_ascii_case("pdf"))
+                .unwrap_or(false)
+        })
+        .unwrap_or(false)
 }
 
 pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> String {

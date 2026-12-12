@@ -318,6 +318,7 @@ function renderMenu(){
     menuItem('<path d="M12 5v14M5 12h14"/>','Nowa karta',`${act('new_tab')};${close}`),
     menuItem('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>','Nowe okno',`${act('new_window')};${close}`),
     menuItem('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/>','Nowe okno prywatne',`${act('new_window_private')};${close}`),
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>','Ustaw jako domyślną przeglądarkę',`${act('open_default_apps')};${close}`),
     menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',act('open_panel','history')),
     menuItem('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',act('open_panel','bookmarks')),
     menuItem('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>','Menedżer haseł',act('open_panel','passwords')),
