@@ -24,13 +24,13 @@ document.addEventListener('keydown',e=>{
 let dragId=null;
 function renderTabs(){
   const el=$('tabs');
-  el.innerHTML=state.tabs.map(t=>{
-    const fav=t.favicon?`<img src="${esc(t.favicon)}" onerror="this.remove()">`:'<span style="width:14px;text-align:center">◉</span>';
-    const spin=t.loading?'<span class="spin"></span>':fav;
-    return `<div class="tab ${t.active?'active':''}" data-id="${t.id}" draggable="true">
-      ${t.pinned?'<span class="pin">📌</span>':''}${spin}<span class="t">${esc(t.title||hostOf(t.url))}</span>
-      <span class="x" data-close="${t.id}" title="Zamknij">×</span></div>`;
-  }).join('')+`<button class="plus" id="newTabBtn" title="Nowa karta (Ctrl+T)">+</button>`;
+  el.innerHTML=state.tabs.map(tab=>{
+    const fav=tab.favicon?`<img src="${esc(tab.favicon)}" onerror="this.remove()">`:'<span style="width:14px;text-align:center">◉</span>';
+    const spin=tab.loading?'<span class="spin"></span>':fav;
+    return `<div class="tab ${tab.active?'active':''}" data-id="${tab.id}" draggable="true">
+      ${tab.pinned?'<span class="pin">📌</span>':''}${spin}<span class="t">${esc(trTitle(tab.title)||hostOf(tab.url))}</span>
+      <span class="x" data-close="${tab.id}" title="${t('tab_close')}">×</span></div>`;
+  }).join('')+`<button class="plus" id="newTabBtn" title="${t('new_tab_title')}">+</button>`;
   $('newTabBtn').addEventListener('click',()=>send('new_tab'));
   el.querySelectorAll('.tab').forEach(d=>{
     d.addEventListener('click',e=>{
@@ -52,7 +52,7 @@ function renderTabs(){
     const u=$('url');if(document.activeElement!==u)u.value=act.url;
     const secure=act.url.startsWith('https://');
     document.querySelector('.lock').style.color=secure?'#56c99b':'#8b91a7';
-    document.querySelector('.lock').title=secure?'Połączenie HTTPS':'Brak HTTPS';
+    document.querySelector('.lock').title=secure?t('lock_https'):t('lock_no');
   }
   $('shieldBtn').classList.toggle('on',!!(state.shield&&state.shield.enabled));
   renderStar();
@@ -67,7 +67,7 @@ function renderStar(){
   const act=state.tabs.find(t=>t.id===state.active_tab);
   const saved=act&&state.bookmarks.some(b=>b.url===act.url);
   btn.classList.toggle('on',!!saved);
-  btn.title=saved?'Usuń z zakładek':'Dodaj do zakładek';
+  btn.title=saved?t('bookmark_remove'):t('bookmark_add');
 }
 
 function renderBmBar(){
@@ -78,7 +78,7 @@ function renderBmBar(){
   const marks=(state.bookmarks||[]).slice(0,14);
   el.innerHTML=marks.map(b=>{
     const fav=b.favicon?`<img src="${esc(b.favicon)}" onerror="this.remove()">`:'<span class="bm-dot">★</span>';
-    return `<div class="bm" data-url="${esc(b.url)}" title="${esc(b.url)}">${fav}<span>${esc(b.title||b.url)}</span><span class="bm-x" data-del="${b.id}" title="Usuń">×</span></div>`;
+    return `<div class="bm" data-url="${esc(b.url)}" title="${esc(b.url)}">${fav}<span>${esc(b.title||b.url)}</span><span class="bm-x" data-del="${b.id}" title="${t('bm_remove')}">×</span></div>`;
   }).join('');
   el.querySelectorAll('.bm').forEach(d=>{
     d.addEventListener('click',e=>{
@@ -96,5 +96,6 @@ function applyTheme(){
   document.documentElement.dataset.theme=dark?'dark':'light';
 }
 
-window.__gitsurfSetState=function(s){state=Object.assign(state,s||{});applyTheme();renderTabs()};
+window.__gitsurfSetState=function(s){state=Object.assign(state,s||{});syncLang();applyTheme();renderTabs()};
+syncLang();
 send('refresh_state');

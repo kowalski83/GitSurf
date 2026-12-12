@@ -1175,6 +1175,10 @@ fn apply_setting(shared: &Rc<BrowserShared>, key: &str, value: &str) {
         "download_dir" => shared.settings.borrow_mut().download_dir = value.to_string(),
         "homepage" => shared.settings.borrow_mut().homepage = value.to_string(),
         "accent" => shared.settings.borrow_mut().accent = value.to_string(),
+        "language" => {
+            let l = if ["pl", "en", "de"].contains(&value) { value } else { "pl" };
+            shared.settings.borrow_mut().language = l.to_string();
+        }
         "launch_at_startup" => {
             let on = value == "true" || value == "1";
             shared.settings.borrow_mut().launch_at_startup = on;

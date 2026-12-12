@@ -37,16 +37,19 @@ body{overflow:auto}
 <body>
 <div class="dl-head">
   <div style="flex:1">
-    <h1>Pobrane pliki</h1>
+    <h1 data-i18n="dl_page_title">Pobrane pliki</h1>
     <div class="sub" id="dlSub">GitSurf Download Manager</div>
   </div>
-  <button class="btn small" onclick="send('pick_download_dir')">Folder…</button>
-  <button class="btn small" onclick="send('clear_downloads')">Wyczyść</button>
+  <button class="btn small" onclick="send('pick_download_dir')" data-i18n="dl_folder">Folder…</button>
+  <button class="btn small" onclick="send('clear_downloads')" data-i18n="clear">Wyczyść</button>
 </div>
-<div class="sec-title">Pobieranie</div>
+<div class="sec-title" data-i18n="dl_dl_sec">Pobieranie</div>
 <div class="dl-list" id="dlList"></div>
-<div class="sec-title">Wykryte wideo</div>
+<div class="sec-title" data-i18n="dl_detected_sec">Wykryte wideo</div>
 <div class="dl-list" id="vList"></div>
+<script>
+<!--I18N-->
+</script>
 <script>
 <!--JS-->
 </script>

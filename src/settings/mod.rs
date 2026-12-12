@@ -24,6 +24,8 @@ pub struct Settings {
     pub clear_data_on_exit: bool,
     pub show_bookmark_bar: bool,
     #[serde(default)]
+    pub language: String,
+    #[serde(default)]
     pub blocked_login_origins: Vec<String>,
 }
 
@@ -48,6 +50,7 @@ impl Default for Settings {
             ask_before_closing_tabs: false,
             clear_data_on_exit: false,
             show_bookmark_bar: true,
+            language: "pl".to_string(),
             blocked_login_origins: Vec::new(),
         }
     }

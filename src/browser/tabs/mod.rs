@@ -131,6 +131,7 @@ impl BrowserShared {
         );
         let html = include_str!("../../../assets/downloads.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--I18N-->", include_str!("../../../assets/js/i18n.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/downloads.js"));
         let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
 
@@ -175,6 +176,7 @@ impl BrowserShared {
         let html = include_str!("../../../assets/settings.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
             .replace("<!--PROMPT-->", include_str!("../../../assets/js/prompt.js"))
+            .replace("<!--I18N-->", include_str!("../../../assets/js/i18n.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/settings.js"));
         let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
 
@@ -249,6 +251,7 @@ impl BrowserShared {
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
             .replace("<!--SECTION-->", &section)
             .replace("<!--PROMPT-->", include_str!("../../../assets/js/prompt.js"))
+            .replace("<!--I18N-->", include_str!("../../../assets/js/i18n.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/panel.js"));
         let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
         let title = match section.as_str() {
@@ -852,7 +855,8 @@ impl BrowserShared {
         // kaĹĽdym otwarciu, by overlay byĹ‚ na wierzchu.
         self.about_wv.borrow_mut().take();
         let html = include_str!("../../../assets/about.html")
-            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"));
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--I18N-->", include_str!("../../../assets/js/i18n.js"));
         let shared_ipc = self.clone();
         let mut web_ctx = self.web_context.borrow_mut();
         let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
@@ -880,6 +884,7 @@ impl BrowserShared {
         self.cred_wv.borrow_mut().take();
         let html = include_str!("../../../assets/credential.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--I18N-->", include_str!("../../../assets/js/i18n.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/credential.js"));
         let shared_ipc = self.clone();
         let mut web_ctx = self.web_context.borrow_mut();
@@ -917,6 +922,7 @@ impl BrowserShared {
         let html = include_str!("../../../assets/menu.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
             .replace("<!--PROMPT-->", include_str!("../../../assets/js/prompt.js"))
+            .replace("<!--I18N-->", include_str!("../../../assets/js/i18n.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/menu.js"));
         let shared_ipc = self.clone();
         let mut web_ctx = self.web_context.borrow_mut();

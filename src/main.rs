@@ -157,6 +157,7 @@ fn main() -> wry::Result<()> {
     // --- pasek narzędzi (góra) ---
     let chrome_html = include_str!("../assets/index.html")
         .replace("<!--CSS-->", include_str!("../assets/css/app.css"))
+        .replace("<!--I18N-->", include_str!("../assets/js/i18n.js"))
         .replace("<!--JS-->", include_str!("../assets/js/chrome.js"));
     let shared_chrome = shared.clone();
     let chrome = {
@@ -186,6 +187,7 @@ fn main() -> wry::Result<()> {
     let panel_html = include_str!("../assets/panel.html")
         .replace("<!--CSS-->", include_str!("../assets/css/app.css"))
         .replace("<!--PROMPT-->", include_str!("../assets/js/prompt.js"))
+        .replace("<!--I18N-->", include_str!("../assets/js/i18n.js"))
         .replace("<!--JS-->", include_str!("../assets/js/panel.js"));
     let shared_panel = shared.clone();
     let panel = {

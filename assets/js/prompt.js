@@ -10,8 +10,8 @@ window.gitsurfPrompt=function(message,def,cb){
     <div style="font-size:13px;font-weight:700;color:var(--text,#e8eaf2);margin-bottom:10px">${String(message||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</div>
     <input id="gsp-in" type="text" value="${String(def||'').replace(/"/g,'&quot;')}" style="width:100%;box-sizing:border-box;background:var(--input,#1b1f2e);border:1px solid var(--line,#ffffff1c);border-radius:9px;color:var(--text,#e8eaf2);padding:9px 11px;font-size:13px;outline:none">
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-      <button id="gsp-no" class="btn small">Anuluj</button>
-      <button id="gsp-ok" class="btn primary small">OK</button>
+      <button id="gsp-no" class="btn small">${typeof t==='function'?t('prompt_cancel'):'Anuluj'}</button>
+      <button id="gsp-ok" class="btn primary small">${typeof t==='function'?t('prompt_ok'):'OK'}</button>
     </div></div>`;
   document.body.appendChild(wrap);
   const inp=wrap.querySelector('#gsp-in');

@@ -14,23 +14,23 @@
   <div class="tabs" id="tabs"></div>
 </div>
 <div class="navrow">
-  <button class="icon menu-btn" title="Menu" onclick="send('toggle_menu')">
+  <button class="icon menu-btn" title="Menu" data-i18n-title="menu" onclick="send('toggle_menu')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
-  <button class="icon" title="Wstecz" onclick="send('back')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <button class="icon" title="Dalej" onclick="send('forward')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
-  <button class="icon" title="Odśwież (Ctrl+R)" onclick="send('reload')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
-  <button class="icon" title="Strona główna" onclick="send('go_home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></button>
+  <button class="icon" title="Wstecz" data-i18n-title="back" onclick="send('back')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="icon" title="Dalej" data-i18n-title="forward" onclick="send('forward')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+  <button class="icon" title="Odśwież (Ctrl+R)" data-i18n-title="reload" onclick="send('reload')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
+  <button class="icon" title="Strona główna" data-i18n-title="home" onclick="send('go_home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></button>
   <div class="address">
     <span class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
-    <input id="url" type="text" placeholder="Wyszukaj lub wpisz adres..." spellcheck="false">
-    <button class="go" title="Przejdź" onclick="go()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-    <button class="icon" style="width:26px;height:26px" title="Kopiuj adres" onclick="copyUrl()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+    <input id="url" type="text" placeholder="Wyszukaj lub wpisz adres..." data-i18n-ph="url_ph" spellcheck="false">
+    <button class="go" title="Przejdź" data-i18n-title="go" onclick="go()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    <button class="icon" style="width:26px;height:26px" title="Kopiuj adres" data-i18n-title="copy_addr" onclick="copyUrl()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
   </div>
-  <button class="icon" id="starBtn" title="Dodaj do zakładek" onclick="send('toggle_bookmark')">
+  <button class="icon" id="starBtn" title="Dodaj do zakładek" data-i18n-title="bookmark_add" onclick="send('toggle_bookmark')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg>
   </button>
-  <button class="icon" title="Pobrane pliki i wideo" onclick="send('downloads_tab')">
+  <button class="icon" title="Pobrane pliki i wideo" data-i18n-title="downloads_btn" onclick="send('downloads_tab')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/></svg>
   </button>
   <button class="icon" id="shieldBtn" title="GitSurf Shield" onclick="send('toggle_shield')">
@@ -38,6 +38,9 @@
   </button>
 </div>
 <div class="bmbar" id="bmbar"></div>
+<script>
+<!--I18N-->
+</script>
 <script>
 <!--JS-->
 </script>
