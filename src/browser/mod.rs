@@ -107,15 +107,7 @@ impl BrowserShared {
     }
 
     pub fn push_state(self: &Rc<Self>) {
-        {
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-                .unwrap();
-            use std::io::Write;
-            let _ = writeln!(f, "[push_state] enter");
-        }
+        crate::utils::ipc_log("[push_state] enter");
         let json = {
             let tabs = self.tabs.borrow();
             let downloads = self.downloads.borrow();
@@ -123,15 +115,7 @@ impl BrowserShared {
             let settings = self.settings.borrow();
             let panel_section = self.panel_section.borrow();
             let active_idx = self.active_tab.get();
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] borrows ok, tabs={}", tabs.len());
-            }
+            crate::utils::ipc_log(&format!("[push_state] borrows ok, tabs={}", tabs.len()));
             let tab_views: Vec<TabView> = tabs
                 .iter()
                 .enumerate()
@@ -146,45 +130,13 @@ impl BrowserShared {
                 })
                 .collect();
             let active_id = tabs.get(active_idx).map(|t| t.id).unwrap_or(0);
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] tab_views ok");
-            }
+            crate::utils::ipc_log("[push_state] tab_views ok");
             let history = crate::history::recent(&self.db, 150);
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] history ok n={}", history.len());
-            }
+            crate::utils::ipc_log(&format!("[push_state] history ok n={}", history.len()));
             let bookmarks = crate::bookmarks::all(&self.db);
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] bookmarks ok n={}", bookmarks.len());
-            }
+            crate::utils::ipc_log(&format!("[push_state] bookmarks ok n={}", bookmarks.len()));
             let shield_status = self.shield.status();
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] shield ok");
-            }
+            crate::utils::ipc_log("[push_state] shield ok");
             let state = StateView {
                 tabs: tab_views,
                 active_tab: active_id,
@@ -200,37 +152,15 @@ impl BrowserShared {
             };
             let out = serde_json::to_string(&state)
                 .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[],\"videos\":[]}".to_string());
-            {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(crate::database::data_dir().join("ipc.log"))
-                    .unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] serialized len={}", out.len());
-            }
+            crate::utils::ipc_log(&format!("[push_state] serialized len={}", out.len()));
             out
         };
         let json = json.replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
         let js = format!("window.__gitsurfSetState&&window.__gitsurfSetState({json})");
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::database::data_dir().join("ipc.log"))
-        {
-            use std::io::Write;
-            let _ = writeln!(f, "[push_state] json_len={}", json.len());
-        }
+        crate::utils::ipc_log(&format!("[push_state] json_len={}", json.len()));
         if let Some(chrome) = self.chrome.borrow().as_ref() {
             let r = chrome.evaluate_script(&js);
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-            {
-                use std::io::Write;
-                let _ = writeln!(f, "[push_state] chrome eval: {:?}", r.is_ok());
-            }
+            crate::utils::ipc_log(&format!("[push_state] chrome eval: {:?}", r.is_ok()));
         }
         if let Some(panel) = self.panel.borrow().as_ref() {
             let _ = panel.evaluate_script(&js);
@@ -289,6 +219,26 @@ impl BrowserShared {
         }
     }
 
+    /// Czyści cookies, pamięć podręczną i inne dane przeglądania WebView2
+    /// (ICoreWebView2Profile2::ClearBrowsingDataAll) we wszystkich webviewach.
+    pub fn clear_browsing_data(self: &Rc<Self>) {
+        for tab in self.tabs.borrow().iter() {
+            let _ = tab.webview.clear_all_browsing_data();
+        }
+        if let Some(c) = self.chrome.borrow().as_ref() {
+            let _ = c.clear_all_browsing_data();
+        }
+        if let Some(p) = self.panel.borrow().as_ref() {
+            let _ = p.clear_all_browsing_data();
+        }
+        if let Some(m) = self.menu_wv.borrow().as_ref() {
+            let _ = m.clear_all_browsing_data();
+        }
+        if let Some(a) = self.about_wv.borrow().as_ref() {
+            let _ = a.clear_all_browsing_data();
+        }
+    }
+
     pub fn apply_shield_to_tabs(self: &Rc<Self>) {
         let enabled = self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed);
         let script = if enabled {
@@ -308,14 +258,7 @@ impl BrowserShared {
 pub fn ui_ipc_handler(shared: Rc<BrowserShared>) -> impl Fn(wry::http::Request<String>) {
     move |request| {
         let body = request.body().clone();
-        if let Ok(mut log) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::database::data_dir().join("ipc.log"))
-        {
-            use std::io::Write;
-            let _ = writeln!(log, "{}", body);
-        }
+        crate::utils::ipc_log(&body);
         if let Ok(msg) = serde_json::from_str::<UiMessage>(&body) {
             handle_ui_message(&shared, msg);
         }
@@ -323,15 +266,7 @@ pub fn ui_ipc_handler(shared: Rc<BrowserShared>) -> impl Fn(wry::http::Request<S
 }
 
 pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
-    {
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::database::data_dir().join("ipc.log"))
-            .unwrap();
-        use std::io::Write;
-        let _ = writeln!(f, "[handle] action={}", msg.action);
-    }
+    crate::utils::ipc_log(&format!("[handle] action={}", msg.action));
     match msg.action.as_str() {
         "navigate" => {
             if let Some(raw) = msg.value {
@@ -518,6 +453,10 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
         "clear_history" => {
             crate::history::clear(&shared.db);
             shared.push_state();
+        }
+        "clear_browsing_data" => {
+            shared.clear_browsing_data();
+            shared.set_notice("Wyczyszczono cookies i pamięć podręczną WebView2");
         }
         "add_bookmark" => {
             let folder = msg

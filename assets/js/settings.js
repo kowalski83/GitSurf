@@ -49,7 +49,8 @@ function renderSettings(){
       <button class="btn small" onclick="send('clear_history')">Wyczyść</button></div>
     <div class="setrow"><div><div class="lab">Kopia ustawień</div><div class="desc">Eksport/import konfiguracji GitSurf (JSON)</div></div>
       <span style="display:flex;gap:7px"><button class="btn small" onclick="send('export_settings')">Eksport…</button><button class="btn small" onclick="send('import_settings')">Import…</button></span></div>
-    <div class="setrow"><div><div class="lab">Prywatność</div><div class="desc">WebView2 nie udostępnia API czyszczenia cookies/pamięci podręcznej przez wry 0.53. Możesz czyścić historię powyżej.</div></div></div>
+    <div class="setrow"><div><div class="lab">Prywatność — dane WebView2</div><div class="desc">Czyści cookies, pamięć podręczną, dane formularzy i inne dane przeglądania (WebView2 ClearBrowsingDataAll)</div></div>
+      <button class="btn small" onclick="if(confirm('Wyczyścić cookies i pamięć podręczną wszystkich kart?'))send('clear_browsing_data')">Wyczyść dane…</button></div>
   </div>`;
 }
 

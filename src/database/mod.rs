@@ -61,6 +61,17 @@ impl Db {
     pub fn history_add(&self, url: &str, title: &str) {
         let now = chrono_free_now();
         let conn = self.conn.lock().unwrap();
+        // Nie duplikuj z rzędu tego samego URL (reload, redirect, powrót).
+        let last_url: Option<String> = conn
+            .query_row(
+                "SELECT url FROM history ORDER BY visited_at DESC, id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .ok();
+        if last_url.as_deref() == Some(url) {
+            return;
+        }
         let _ = conn.execute(
             "INSERT INTO history (url, title, visited_at) VALUES (?1, ?2, ?3)",
             params![url, title, now],

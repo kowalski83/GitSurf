@@ -45,14 +45,15 @@ iscc installer.iss
 - **Historia** — SQLite (`%APPDATA%\GitSurf\gitsurf.db`), wyszukiwanie, usuwanie wpisów, filtrowanie po dacie (dzisiaj/tydzień/miesiąc), czyszczenie.
 - **Zakładki** — dodawanie z folderem, edycja tytułu i folderu, grupowanie po folderach, usuwanie, import (Netscape HTML / JSON) i eksport.
 - **Ustawienia** — motyw ciemny/jasny/systemowy, wyszukiwarka, strona główna, kolor akcentu, folder pobierania, auto-otwieranie pobrań, uruchamianie z systemem (rejestr Run), czyszczenie historii przy zamknięciu, **eksport/import ustawień (JSON)**.
-- **GitSurf Shield** — blokada popupów (licznik zablokowanych), filtry kosmetyczne EasyList/EasyPrivacy z cache i ręczną aktualizacją, własne reguły CSS zapisywane w SQLite z możliwością usuwania, dedykowany panel z statystykami.
+- **GitSurf Shield** — blokada popupów (licznik zablokowanych), filtry kosmetyczne EasyList/EasyPrivacy/AdGuard Base/AdGuard Tracking Protection z cache i ręczną aktualizacją, własne reguły CSS zapisywane w SQLite z możliwością usuwania, dedykowany panel z statystykami.
+- **Prywatność** — czyszczenie cookies, pamięci podręcznej i danych przeglądania WebView2 (`ClearBrowsingDataAll`) dla wszystkich kart z poziomu Ustawień.
 
 ## Ograniczenia (uczciwie)
 - **Blokada żądań sieciowych** (EasyList network rules) wymaga WebView2 `WebResourceRequested`, którego `wry 0.53` nie eksponuje — Shield blokuje popupy i aplikuje filtry kosmetyczne (CSS), ale nie filtruje requestów.
 - **Rozszerzenia Chrome/Edge** — WebView2 ich nie obsługuje (panel Rozszerzenia informuje o tym).
 - **Pobieranie HLS/DASH** — wymaga ffmpeg; przycisk jest celowo wyłączony dla strumieni.
 - **Pauza pobierania** — serwer musi obsługiwać HTTP Range; w przeciwnym razie wznowienie zaczyna od nowa.
-- **Czyszczenie cookies/pamięci podręcznej** — WebView2 `ClearBrowsingData` niedostępne przez wry 0.53.
+- **Czyszczenie danych** — dostępne przez `WebView::clear_all_browsing_data()` (WebView2 `ClearBrowsingDataAll`); czyści cookies, cache, dane formularzy itp. dla wszystkich webviewów.
 - **Przechwytywanie pobierań ze stron** — WebView2 nie udostępnia zdarzenia download przez wry; pobrania obsługuje menedżer GitSurf.
 
 ## Struktura
@@ -64,7 +65,7 @@ src/
   downloads/         — menedżer pobierania (tokio/reqwest)
   video_detector/    — skrypt skanujący + jakość HLS/DASH
   adblock/           — GitSurf Shield
-  history/ bookmarks/ settings/ database/
+  history/ bookmarks/ settings/ database/ utils/
 assets/
   index.html  panel.html  menu.html  downloads.html  settings.html  about.html
   css/app.css  js/chrome.js  js/panel.js  js/menu.js  js/downloads.js  js/settings.js  logo.svg

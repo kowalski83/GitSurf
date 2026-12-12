@@ -88,27 +88,13 @@ pub struct ShieldStatus {
 
 impl Shield {
     pub fn status(&self) -> ShieldStatus {
-        fn log(msg: &str) {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-            {
-                use std::io::Write;
-                let _ = writeln!(f, "[shield.status] {msg}");
-            }
-        }
-        log("enter");
+        crate::utils::ipc_log("[shield.status] enter");
         let enabled = self.enabled.load(Ordering::Relaxed);
         let rules = self.rules_count.load(Ordering::Relaxed);
         let blocked = self.blocked.load(Ordering::Relaxed);
-        log("atomics ok");
         let custom_len = self.custom_rules.lock().unwrap().len();
-        log("custom len ok");
         let rules_list = self.custom_rules.lock().unwrap().clone();
-        log("rules list ok");
         let last_refresh = self.last_refresh.lock().unwrap().clone();
-        log("last refresh ok");
         ShieldStatus {
             enabled,
             rules,
@@ -116,13 +102,13 @@ impl Shield {
             custom_rules: custom_len,
             rules_list,
             last_refresh,
-            note: "Blokada popupów i filtrów kosmetycznych (EasyList). Blokada żądań sieciowych wymaga API WebView2 WebResourceRequested, niedostępnego w wry 0.53."
+            note: "Blokada popupów i filtrów kosmetycznych (EasyList, EasyPrivacy, AdGuard Base, AdGuard Tracking Protection). Blokada żądań sieciowych wymaga API WebView2 WebResourceRequested, niedostępnego w wry 0.53."
                 .to_string(),
         }
     }
 }
 
-/// Pobiera EasyList + EasyPrivacy i buduje CSS z reguł element-hiding (##).
+/// Pobiera EasyList + EasyPrivacy + AdGuard i buduje CSS z reguł element-hiding (##).
 pub async fn refresh_filters(client: &reqwest::Client, cache_dir: &std::path::Path) -> Result<(String, usize), String> {
     let _ = std::fs::create_dir_all(cache_dir);
     let mut selectors: Vec<String> = Vec::new();
@@ -130,6 +116,9 @@ pub async fn refresh_filters(client: &reqwest::Client, cache_dir: &std::path::Pa
     for url in [
         "https://easylist.to/easylist/easylist.txt",
         "https://easylist.to/easylist/easyprivacy.txt",
+        // AdGuard English (bez EasyList — już pobierana wyżej) i Tracking Protection.
+        "https://filters.adtidy.org/extension/ublock/filters/2_without_easylist.txt",
+        "https://filters.adtidy.org/extension/ublock/filters/3.txt",
     ] {
         let text = client
             .get(url)

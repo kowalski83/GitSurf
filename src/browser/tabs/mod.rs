@@ -61,17 +61,7 @@ pub fn hidden_rect() -> Rect {
 
 impl BrowserShared {
     pub fn new_tab(self: &Rc<Self>, url: Option<String>) {
-        fn dbg(msg: &str) {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::database::data_dir().join("ipc.log"))
-            {
-                use std::io::Write;
-                let _ = writeln!(f, "[new_tab] {msg}");
-            }
-        }
-        dbg("start");
+        crate::utils::ipc_log("[new_tab] start");
         let id = self.alloc_id();
         let start_url = url
             .filter(|u| !u.trim().is_empty())
