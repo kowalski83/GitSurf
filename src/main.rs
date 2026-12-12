@@ -63,6 +63,7 @@ fn main() -> wry::Result<()> {
 
     let size = window.inner_size();
     set_window_icon(&window);
+    set_dark_chrome(&window);
     // Rejestracja protokołów http/https — w tle, by nie blokować UI
     // (14 procesów reg.exe synchronicznie dało białe okno na kilka sekund).
     std::thread::spawn(register_url_protocols);
@@ -439,6 +440,39 @@ fn set_window_icon(window: &tao::window::Window) {
 
 #[cfg(not(windows))]
 fn set_window_icon(_window: &tao::window::Window) {}
+
+/// Ciemne tło okna zanim WebView2 się pomaluje (bez białego flasha)
+/// + ciemny pasek tytułu (DWM immersive dark mode).
+#[cfg(windows)]
+fn set_dark_chrome(window: &tao::window::Window) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, HGDIOBJ};
+    use windows::Win32::UI::WindowsAndMessaging::{SetClassLongPtrW, GCLP_HBRBACKGROUND};
+
+    let hwnd = HWND(window.hwnd() as *mut std::ffi::c_void);
+    unsafe {
+        // Tło klienta: domyślny biały pędzel klasy → ciemny (26,26,46).
+        // COLORREF = 0x00BBGGRR.
+        let brush = CreateSolidBrush(COLORREF(0x002E1A1A));
+        let old = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush.0 as isize);
+        if old != 0 {
+            let _ = DeleteObject(HGDIOBJ(old as *mut std::ffi::c_void));
+        }
+        // Ciemny pasek tytułu w Windows 10/11.
+        let dark: i32 = 1;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark as *const i32 as *const std::ffi::c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn set_dark_chrome(_window: &tao::window::Window) {}
 
 /// Rejestruje GitSurf jako kandydata na domyślną przeglądarkę
 /// (protokoły http/https) — wzorzec Chrome/Firefox, klucze HKCU.
