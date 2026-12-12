@@ -55,7 +55,6 @@ function renderTabs(){
     document.querySelector('.lock').title=secure?'Połączenie HTTPS':'Brak HTTPS';
   }
   $('shieldBtn').classList.toggle('on',!!(state.shield&&state.shield.enabled));
-  const pb=$('panelBtn');if(pb)pb.classList.toggle('on',!!state.panel_open);
   if(state.settings&&state.settings.accent){
     document.documentElement.style.setProperty('--accent',state.settings.accent);
   }

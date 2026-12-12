@@ -30,11 +30,11 @@ function fmtSpeed(b){return b?fmtSize(b)+'/s':''}
 function hostOf(u){try{return new URL(u).hostname}catch(e){return u}}
 
 function renderNav(){
-  $('pnav').innerHTML=`<button class="pclose" title="Zamknij panel" onclick="send('toggle_panel')">×</button>`+SECTIONS.map(([id,label])=>{
+  $('pnav').innerHTML=SECTIONS.map(([id,label])=>{
     const cnt=id==='downloads'?state.downloads.length:id==='videos'?state.videos.length:id==='videos_dl'?state.downloads.filter(d=>VIDEO_EXT.test(d.name)||VIDEO_EXT.test(d.url)).length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
     return `<button class="${section===id?'active':''}" data-sec="${id}">${ICONS[id]}${label}${cnt?`<span class="cnt">${cnt}</span>`:''}</button>`;
   }).join('');
-  $('pnav').querySelectorAll('button[data-sec]').forEach(b=>b.addEventListener('click',()=>{send('open_panel',b.dataset.sec)}));
+  $('pnav').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{send('open_panel',b.dataset.sec)}));
 }
 
 function noticeHtml(){return state.notice?`<div class="notice">${esc(state.notice)}</div>`:''}
