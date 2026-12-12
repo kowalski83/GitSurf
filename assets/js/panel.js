@@ -1,0 +1,166 @@
+let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null};
+let section=state.panel_section||'downloads';
+const $=id=>document.getElementById(id);
+const ICONS={
+ downloads:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/></svg>',
+ videos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/></svg>',
+ history:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+ bookmarks:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg>',
+ settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1m0-14.2l-2.1 2.1m-10 10l-2.1 2.1"/></svg>',
+ about:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>',
+ extensions:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 7l3 3-8 8H6v-3l8-8z"/></svg>'
+};
+const SECTIONS=[['videos','Pobrane filmy / Video Detector'],['history','Historia'],['bookmarks','Zakładki'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie']];
+
+function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function shortUrl(u){u=String(u||'');return u.length>60?u.slice(0,57)+'…':u}
+function fmtSize(b){if(b==null)return'';if(b>1e9)return(b/1e9).toFixed(1)+' GB';if(b>1e6)return(b/1e6).toFixed(1)+' MB';if(b>1e3)return(b/1e3).toFixed(0)+' KB';return b+' B'}
+function fmtSpeed(b){return b?fmtSize(b)+'/s':''}
+function hostOf(u){try{return new URL(u).hostname}catch(e){return u}}
+
+function renderNav(){
+  $('pnav').innerHTML=SECTIONS.map(([id,label])=>{
+    const cnt=id==='downloads'?state.downloads.length:id==='videos'?state.videos.length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
+    return `<button class="${section===id?'active':''}" data-sec="${id}">${ICONS[id]}${label}${cnt?`<span class="cnt">${cnt}</span>`:''}</button>`;
+  }).join('');
+  $('pnav').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{send('open_panel',b.dataset.sec)}));
+}
+
+function noticeHtml(){return state.notice?`<div class="notice">${esc(state.notice)}</div>`:''}
+
+function statusHtml(s){
+  if(s==='ukończono')return'<span class="st st-ok">ukończono</span>';
+  if(s==='błąd')return'<span class="st st-bad">błąd</span>';
+  if(s==='anulowane')return'<span class="st st-idle">anulowane</span>';
+  if(s==='wstrzymane')return'<span class="st st-idle">wstrzymane</span>';
+  return'<span class="st st-run">pobieranie…</span>';
+}
+
+function dlActions(d){
+  const id=d.id,st=d.status;
+  let h='';
+  if(st==='pobieranie')h+=`<button onclick="send('pause_download','${id}')">Pauza</button>`;
+  if(st==='wstrzymane')h+=`<button onclick="send('resume_download','${id}')">Wznów</button>`;
+  if(st==='błąd'||st==='anulowane')h+=`<button onclick="send('retry_download','${id}')">Ponów</button>`;
+  if(st==='pobieranie'||st==='wstrzymane')h+=`<button onclick="send('cancel_download','${id}')">Anuluj</button>`;
+  if(st==='ukończono'){h+=`<button onclick="send('open_download_file','${id}')">Otwórz</button><button onclick="send('reveal_download','${id}')">Folder</button>`}
+  return `<span class="mini-btns">${h}</span>`;
+}
+
+function renderDownloads(){
+  const list=state.downloads.slice().reverse();
+  const body=list.length?list.map(d=>{
+    const pct=d.total?Math.min(100,Math.round(d.downloaded/d.total*100)):null;
+    return `<div class="item">
+      <div class="r1"><span class="name" title="${esc(d.path)}">${esc(d.name)}</span></div>
+      <div class="r2">${esc(shortUrl(d.url))} · ${fmtSize(d.downloaded)}${d.total?' / '+fmtSize(d.total):''} ${fmtSpeed(d.speed)}</div>
+      ${pct!=null?`<div class="bar"><i style="width:${pct}%"></i></div>`:''}
+      <div class="r3">${statusHtml(d.status)}${d.error?`<span class="st st-bad">${esc(d.error)}</span>`:''}${dlActions(d)}</div>
+    </div>`;
+  }).join(''):'<div class="empty">Brak pobrań.<br>Pliki zapisują się w folderze GitSurf w Downloads.</div>';
+  return `<div class="phead"><div><h2>Pobrane pliki</h2><div class="sub">${esc(state.settings.download_dir||'')}</div></div>
+    <div class="pactions"><button class="btn small" onclick="send('pick_download_dir')">Folder…</button><button class="btn small" onclick="send('open_downloads_folder')">Otwórz</button><button class="btn small" onclick="send('clear_downloads')">Wyczyść</button></div></div>${noticeHtml()}${body}`;
+}
+
+function renderVideos(){
+  const list=state.videos.slice().reverse();
+  const body=list.length?list.map(v=>{
+    const canDl=v.kind==='MP4'||v.kind==='WebM'||v.kind==='Wideo';
+    return `<div class="item">
+      <div class="r1"><span class="kind ${esc(v.kind)}">${esc(v.kind)}</span><span class="name" title="${esc(v.url)}">${esc(shortUrl(v.url))}</span></div>
+      <div class="r2">${esc(v.page||'')} ${v.quality?'· jakość: '+esc(v.quality):''}</div>
+      <div class="r3"><span class="mini-btns"><button title="Kopiuj URL" onclick="navigator.clipboard.writeText('${esc(v.url).replace(/'/g,"\\'")}')">Kopiuj</button>
+      <button ${canDl?'':'disabled title="HLS/DASH: pobranie strumienia wymaga ffmpeg"'} onclick="send('video_download','${v.id}')">Pobierz</button></span></div>
+    </div>`;
+  }).join(''):'<div class="empty">Brak wykrytych wideo.<br>Otwórz stronę z filmem, playlistą HLS (.m3u8) lub DASH (.mpd).</div>';
+  return `<div class="phead"><div><h2>Video Detector</h2><div class="sub">MP4 · WebM · HLS · DASH — wykrywanie w locie</div></div>
+    <div class="pactions"><button class="btn small" onclick="send('clear_videos')">Wyczyść</button></div></div>${noticeHtml()}${body}`;
+}
+
+let histQuery='';
+function renderHistory(){
+  const q=histQuery.toLowerCase();
+  const list=state.history.filter(h=>!q||h.url.toLowerCase().includes(q)||(h.title||'').toLowerCase().includes(q));
+  const body=list.length?list.map(h=>`<div class="hist-item" onclick="send('navigate','${esc(h.url).replace(/'/g,"\\'")}')">
+      <div style="flex:1;min-width:0"><div class="h-title">${esc(h.title||h.url)}</div><div class="h-url">${esc(h.url)}</div></div>
+      <button class="btn small" onclick="event.stopPropagation();send('delete_history','${h.id}')">Usuń</button>
+    </div>`).join(''):'<div class="empty">Historia jest pusta.</div>';
+  return `<div class="phead"><div><h2>Historia</h2><div class="sub">${list.length} z ${state.history.length} wpisów</div></div>
+    <div class="pactions"><input type="text" class="set" style="width:130px" placeholder="Szukaj…" value="${esc(histQuery)}" oninput="histQuery=this.value;render()"><button class="btn small" onclick="send('clear_history')">Wyczyść</button></div></div>${body}`;
+}
+
+function renderBookmarks(){
+  const list=state.bookmarks;
+  const body=list.length?list.map(b=>`<div class="hist-item" onclick="send('navigate','${esc(b.url).replace(/'/g,"\\'")}')">
+      <div style="flex:1;min-width:0"><div class="h-title">${esc(b.title||b.url)}</div><div class="h-url">${esc(b.url)}</div></div>
+      <button class="btn small" onclick="event.stopPropagation();send('remove_bookmark','${b.id}')">Usuń</button>
+    </div>`).join(''):'<div class="empty">Brak zakładek.<br>Dodaj bieżącą stronę lub zaimportuj plik.</div>';
+  return `<div class="phead"><div><h2>Zakładki</h2><div class="sub">${list.length} zapisanych</div></div>
+    <div class="pactions"><button class="btn small primary" onclick="send('add_bookmark')">+ Bieżąca</button><button class="btn small" onclick="send('import_bookmarks')">Import…</button><button class="btn small" onclick="send('export_bookmarks')">Eksport…</button></div></div>${noticeHtml()}${body}`;
+}
+
+function renderExtensions(){
+  return `<div class="phead"><div><h2>Rozszerzenia</h2><div class="sub">WebView2</div></div></div>
+  <div class="empty" style="text-align:left;line-height:1.7">
+    <b>Microsoft Edge WebView2</b> nie obsługuje rozszerzeń Chrome/Edge (.crx/.zip).<br><br>
+    Zamiast rozszerzeń GitSurf ma wbudowane moduły:<br>
+    · <b>GitSurf Shield</b> — blokada popupów i filtrów kosmetycznych<br>
+    · <b>Video Detector</b> — wykrywanie MP4/WebM/HLS/DASH<br>
+    · <b>Download Manager</b> — postęp, pauza, wznowienie, anulowanie<br><br>
+    Pełna blokada żądań sieciowych (EasyList network rules) wymaga natywnego API
+    <code>WebResourceRequested</code>, niedostępnego przez wry 0.53.
+  </div>`;
+}
+
+function renderAbout(){
+  return `<div class="about-card">
+    <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6cf6"/><stop offset="1" stop-color="#4f8cff"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#g2)"/><path d="M20 44c0-9 5-16 12-19 4-1.6 8-2 12-1.4-1.5 4-2 8-1.4 12 .7 4.6 3 8.6 6.4 11.4" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="46" cy="18" r="4" fill="#fff"/></svg>
+    <h1>GitSurf Browser</h1><div class="ver">wersja 0.2.0 · Rust + WebView2</div>
+    <div class="tech"><span>Rust</span><span>Wry + Tao</span><span>WebView2</span><span>SQLite</span><span>Tokio</span><span>Reqwest</span></div>
+    <button class="btn primary" style="margin-top:14px" onclick="send('toggle_panel')">Zamknij</button>
+  </div>`;
+}
+
+function menuItem(icon,label,fn){return `<button class="mi" onclick="${fn}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>${label}</button>`}
+function renderMenu(){
+  const act=(a,v)=>v?`send('${a}','${v}')`:`send('${a}')`;
+  const close="send('toggle_panel')";
+  const items=[
+    menuItem('<path d="M12 5v14M5 12h14"/>','Nowa karta',`${act('new_tab')};${close}`),
+    menuItem('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>','Nowe okno',`${act('new_window')};${close}`),
+    '<div class="mi-sep"></div>',
+    menuItem('<path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/>','Pobrane pliki',`${act('downloads_tab')};${close}`),
+    menuItem('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/>','Wykryte wideo',act('open_panel','videos')),
+    '<div class="mi-sep"></div>',
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',act('open_panel','history')),
+    menuItem('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',act('open_panel','bookmarks')),
+    '<div class="mi-sep"></div>',
+    menuItem('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>','Rozszerzenia',act('open_panel','extensions')),
+    menuItem('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>','Ustawienia',act('open_panel','settings')),
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>','O programie',act('open_panel','about')),
+  ];
+  return `<div class="pmenu">${items.join('')}</div>`;
+}
+
+function render(){
+  if(state.settings&&state.settings.accent){
+    document.documentElement.style.setProperty('--accent',state.settings.accent);
+  }
+  if(state.panel_section&&state.panel_section!==section){section=state.panel_section}
+  if(section==='downloads')section='videos';
+  document.body.classList.toggle('about-mode',section==='about');
+  document.body.classList.toggle('menu-mode',section==='menu');
+  renderNav();
+  const body=$('pbody');
+  if(section==='menu')body.innerHTML=renderMenu();
+  else if(section==='downloads')body.innerHTML=renderDownloads();
+  else if(section==='videos')body.innerHTML=renderVideos();
+  else if(section==='history')body.innerHTML=renderHistory();
+  else if(section==='bookmarks')body.innerHTML=renderBookmarks();
+  else if(section==='extensions')body.innerHTML=renderExtensions();
+  else body.innerHTML=renderAbout();
+}
+
+window.__gitsurfSetState=function(s){state=Object.assign(state,s||{});render()};
+send('refresh_state');

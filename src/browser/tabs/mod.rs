@@ -1,0 +1,704 @@
+use crate::browser::BrowserShared;
+use crate::video_detector;
+use std::rc::Rc;
+use tao::dpi::{PhysicalPosition, PhysicalSize};
+use wry::{Rect, WebView, WebViewBuilder};
+
+pub struct Tab {
+    pub id: u64,
+    pub webview: WebView,
+    pub title: String,
+    pub url: String,
+    pub favicon: Option<String>,
+    pub pinned: bool,
+    pub loading: bool,
+}
+
+#[derive(Clone)]
+pub struct ClosedTab {
+    pub url: String,
+    pub title: String,
+}
+
+pub fn content_rect(shared: &BrowserShared) -> Rect {
+    let (w, h) = shared
+        .window
+        .borrow()
+        .as_ref()
+        .map(|win| {
+            let s = win.inner_size();
+            (s.width, s.height)
+        })
+        .unwrap_or((1280, 800));
+    let top = shared.chrome_height.get() as u32;
+    let side_panel = shared.panel_open.get()
+        && !matches!(shared.panel_section.borrow().as_str(), "about" | "menu");
+    let panel_w = if side_panel {
+        crate::browser::PANEL_WIDTH
+    } else {
+        0
+    };
+    Rect {
+        position: PhysicalPosition {
+            x: 0,
+            y: top as i32,
+        }
+        .into(),
+        size: PhysicalSize {
+            width: w.saturating_sub(panel_w),
+            height: h.saturating_sub(top),
+        }
+        .into(),
+    }
+}
+
+pub fn hidden_rect() -> Rect {
+    Rect {
+        position: PhysicalPosition { x: -32000, y: -32000 }.into(),
+        size: PhysicalSize { width: 1, height: 1 }.into(),
+    }
+}
+
+impl BrowserShared {
+    pub fn new_tab(self: &Rc<Self>, url: Option<String>) {
+        fn dbg(msg: &str) {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(crate::database::data_dir().join("ipc.log"))
+            {
+                use std::io::Write;
+                let _ = writeln!(f, "[new_tab] {msg}");
+            }
+        }
+        dbg("start");
+        let id = self.alloc_id();
+        let start_url = url
+            .filter(|u| !u.trim().is_empty())
+            .map(|u| normalize_tab_url(&u, &self.settings.borrow()))
+            .unwrap_or_else(|| "https://www.google.com".to_string());
+
+        let is_first = self.tabs.borrow().is_empty();
+        let bounds = if is_first {
+            content_rect(self)
+        } else {
+            hidden_rect()
+        };
+
+        let init_script = format!(
+            "{}{}",
+            video_detector::SCAN_JS,
+            if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+                self.shield.inject_script()
+            } else {
+                String::new()
+            }
+        );
+
+        let webview = self.create_tab_webview(
+            id,
+            bounds,
+            init_script,
+            Some(start_url.clone()),
+            None,
+        );
+
+        self.tabs.borrow_mut().push(Tab {
+            id,
+            webview,
+            title: String::new(),
+            url: start_url,
+            favicon: None,
+            pinned: false,
+            loading: true,
+        });
+        let len = self.tabs.borrow().len();
+        self.active_tab.set(len - 1);
+        self.relayout();
+        self.push_state();
+    }
+
+    /// Zakładka „Pobrane pliki” — wewnętrzna strona GitSurf (nie http).
+    pub fn new_downloads_tab(self: &Rc<Self>) {
+        let id = self.alloc_id();
+        let is_first = self.tabs.borrow().is_empty();
+        let bounds = if is_first {
+            content_rect(self)
+        } else {
+            hidden_rect()
+        };
+        let init_script = format!(
+            "{}{}",
+            video_detector::SCAN_JS,
+            if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+                self.shield.inject_script()
+            } else {
+                String::new()
+            }
+        );
+        let html = include_str!("../../../assets/downloads.html")
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--JS-->", include_str!("../../../assets/js/downloads.js"));
+        let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
+
+        self.tabs.borrow_mut().push(Tab {
+            id,
+            webview,
+            title: "Pobrane pliki".to_string(),
+            url: "gitsurf://downloads".to_string(),
+            favicon: None,
+            pinned: false,
+            loading: false,
+        });
+        self.downloads_tab_id.set(Some(id));
+        self.panel_open.set(false);
+        self.layout_panel();
+        let len = self.tabs.borrow().len();
+        self.active_tab.set(len - 1);
+        self.relayout();
+        self.push_state();
+    }
+
+    /// Zakładka „Ustawienia” — wewnętrzna strona GitSurf (nie http).
+    pub fn new_settings_tab(self: &Rc<Self>) {
+        let id = self.alloc_id();
+        let is_first = self.tabs.borrow().is_empty();
+        let bounds = if is_first {
+            content_rect(self)
+        } else {
+            hidden_rect()
+        };
+        let init_script = format!(
+            "{}{}",
+            video_detector::SCAN_JS,
+            if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+                self.shield.inject_script()
+            } else {
+                String::new()
+            }
+        );
+        let html = include_str!("../../../assets/settings.html")
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--JS-->", include_str!("../../../assets/js/settings.js"));
+        let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
+
+        self.tabs.borrow_mut().push(Tab {
+            id,
+            webview,
+            title: "Ustawienia".to_string(),
+            url: "gitsurf://settings".to_string(),
+            favicon: None,
+            pinned: false,
+            loading: false,
+        });
+        self.settings_tab_id.set(Some(id));
+        self.panel_open.set(false);
+        self.close_about();
+        self.layout_panel();
+        let len = self.tabs.borrow().len();
+        self.active_tab.set(len - 1);
+        self.relayout();
+        self.push_state();
+    }
+
+    fn create_tab_webview(
+        self: &Rc<Self>,
+        id: u64,
+        bounds: Rect,
+        init_script: String,
+        url: Option<String>,
+        html: Option<String>,
+    ) -> WebView {
+        let shared_ipc = self.clone();
+        let shared_title = self.clone();
+        let shared_load = self.clone();
+        let shared_dl_start = self.clone();
+        let shield = self.shield.clone();
+        let tab_id = id;
+
+        let mut builder = WebViewBuilder::new()
+            .with_bounds(bounds)
+            .with_initialization_script(init_script)
+            .with_ipc_handler(move |request| {
+                if let Ok(msg) = serde_json::from_str::<crate::browser::UiMessage>(request.body()) {
+                    let action = msg.action.clone();
+                    match action.as_str() {
+                        "video" => {
+                            if let (Some(kind), Some(url)) = (msg.kind, msg.url) {
+                                let page = shared_ipc
+                                    .tabs
+                                    .borrow()
+                                    .iter()
+                                    .find(|t| t.id == tab_id)
+                                    .map(|t| t.url.clone())
+                                    .unwrap_or_default();
+                                shared_ipc.add_video(kind, url, page);
+                            }
+                        }
+                        "favicon" => {
+                            if let Some(url) = msg.url {
+                                if let Some(tab) = shared_ipc
+                                    .tabs
+                                    .borrow_mut()
+                                    .iter_mut()
+                                    .find(|t| t.id == tab_id)
+                                {
+                                    tab.favicon = Some(url);
+                                }
+                                shared_ipc.push_state();
+                            }
+                        }
+                        "shortcut" => {
+                            if let Some(key) = msg.value {
+                                shared_ipc.handle_shortcut(&key);
+                            }
+                        }
+                        _ => {
+                            // Akcje panelu (pauza/anuluj pobierania, ustawienia…)
+                            // z wewnętrznych zakładek GitSurf.
+                            crate::browser::handle_ui_message(&shared_ipc, msg);
+                        }
+                    }
+                }
+            })
+            .with_document_title_changed_handler(move |title| {
+                if let Some(tab) = shared_title
+                    .tabs
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|t| t.id == tab_id)
+                {
+                    tab.title = title;
+                }
+                shared_title.push_state();
+            })
+            .with_on_page_load_handler(move |event, url| {
+                match event {
+                    wry::PageLoadEvent::Started => {
+                        if let Some(tab) = shared_load
+                            .tabs
+                            .borrow_mut()
+                            .iter_mut()
+                            .find(|t| t.id == tab_id)
+                        {
+                            tab.loading = true;
+                        }
+                        shared_load.push_state();
+                    }
+                    wry::PageLoadEvent::Finished => {
+                        let title = shared_load
+                            .tabs
+                            .borrow()
+                            .iter()
+                            .find(|t| t.id == tab_id)
+                            .map(|t| t.title.clone())
+                            .unwrap_or_default();
+                        if let Some(tab) = shared_load
+                            .tabs
+                            .borrow_mut()
+                            .iter_mut()
+                            .find(|t| t.id == tab_id)
+                        {
+                            tab.url = url.clone();
+                            tab.loading = false;
+                        }
+                        crate::history::add(&shared_load.db, &url, &title);
+                        shared_load.push_state();
+                    }
+                }
+            })
+            .with_new_window_req_handler(crate::adblock::popup_handler(shield))
+            .with_download_started_handler(move |url, path| {
+                // Własny menedżer pobierania (postęp/pauza/anulowanie) —
+                // odmawiamy natywnego pobierania WebView2 dla URL http(s).
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string());
+                    shared_dl_start
+                        .downloads_mgr
+                        .begin(&shared_dl_start, &url, name.as_deref(), None);
+                    return false;
+                }
+                true
+            });
+        if let Some(u) = url {
+            builder = builder.with_url(&u);
+        }
+        if let Some(h) = html {
+            builder = builder.with_html(h);
+        }
+        builder
+            .build_as_child(
+                self.window
+                    .borrow()
+                    .as_ref()
+                    .expect("Okno nie jest dostępne"),
+            )
+            .expect("Nie można utworzyć karty WebView2")
+    }
+
+    pub fn close_tab(self: &Rc<Self>, id: u64) {
+        let was_active = self.active_tab_id() == Some(id);
+        if self.downloads_tab_id.get() == Some(id) {
+            self.downloads_tab_id.set(None);
+        }
+        if self.settings_tab_id.get() == Some(id) {
+            self.settings_tab_id.set(None);
+        }
+        {
+            let mut tabs = self.tabs.borrow_mut();
+            if let Some(pos) = tabs.iter().position(|t| t.id == id) {
+                let tab = tabs.remove(pos);
+                let mut closed = self.closed_tabs.borrow_mut();
+                closed.insert(
+                    0,
+                    ClosedTab {
+                        url: tab.url.clone(),
+                        title: tab.title.clone(),
+                    },
+                );
+                closed.truncate(10);
+            }
+        }
+        if self.tabs.borrow().is_empty() {
+            let _ = self.proxy.send_event(crate::browser::UiEvent::NewTab(None));
+            return;
+        }
+        if was_active {
+            let len = self.tabs.borrow().len();
+            self.active_tab.set(len.saturating_sub(1).min(self.active_tab.get()));
+        }
+        self.relayout();
+        self.push_state();
+    }
+
+    pub fn restore_closed_tab(self: &Rc<Self>) {
+        let closed = {
+            let mut c = self.closed_tabs.borrow_mut();
+            if c.is_empty() {
+                None
+            } else {
+                Some(c.remove(0))
+            }
+        };
+        if let Some(c) = closed {
+            self.new_tab(Some(c.url));
+        }
+    }
+
+    pub fn switch_tab(self: &Rc<Self>, id: u64) {
+        if let Some(pos) = self.tabs.borrow().iter().position(|t| t.id == id) {
+            self.active_tab.set(pos);
+            self.relayout();
+            self.push_state();
+        }
+    }
+
+    pub fn step_tab(self: &Rc<Self>, forward: bool) {
+        let len = self.tabs.borrow().len();
+        if len == 0 {
+            return;
+        }
+        let cur = self.active_tab.get();
+        let next = if forward {
+            (cur + 1) % len
+        } else {
+            (cur + len - 1) % len
+        };
+        self.active_tab.set(next);
+        self.relayout();
+        self.push_state();
+    }
+
+    pub fn reorder_tab(self: &Rc<Self>, from_id: u64, to_id: u64) {
+        let mut tabs = self.tabs.borrow_mut();
+        let from = match tabs.iter().position(|t| t.id == from_id) {
+            Some(p) => p,
+            None => return,
+        };
+        let to = match tabs.iter().position(|t| t.id == to_id) {
+            Some(p) => p,
+            None => return,
+        };
+        let active_id = tabs.get(self.active_tab.get()).map(|t| t.id);
+        let tab = tabs.remove(from);
+        let to = if from < to { to - 1 } else { to };
+        tabs.insert(to, tab);
+        drop(tabs);
+        if let Some(aid) = active_id {
+            if let Some(pos) = self.tabs.borrow().iter().position(|t| t.id == aid) {
+                self.active_tab.set(pos);
+            }
+        }
+        self.relayout();
+        self.push_state();
+    }
+
+    pub fn toggle_pin(self: &Rc<Self>, id: u64) {
+        if let Some(tab) = self.tabs.borrow_mut().iter_mut().find(|t| t.id == id) {
+            tab.pinned = !tab.pinned;
+        }
+        self.push_state();
+    }
+
+    pub fn relayout(self: &Rc<Self>) {
+        let rect = content_rect(self);
+        let hidden = hidden_rect();
+        let active = self.active_tab.get();
+        for (i, tab) in self.tabs.borrow().iter().enumerate() {
+            let _ = tab.webview.set_bounds(if i == active { rect } else { hidden });
+        }
+        if let Some(chrome) = self.chrome.borrow().as_ref() {
+            let (w, _) = self
+                .window
+                .borrow()
+                .as_ref()
+                .map(|win| {
+                    let s = win.inner_size();
+                    (s.width, s.height)
+                })
+                .unwrap_or((1280, 800));
+            let _ = chrome.set_bounds(Rect {
+                position: PhysicalPosition { x: 0, y: 0 }.into(),
+                size: PhysicalSize {
+                    width: w,
+                    height: self.chrome_height.get(),
+                }
+                .into(),
+            });
+        }
+        self.layout_panel();
+    }
+
+    pub fn layout_panel(self: &Rc<Self>) {
+        // „O programie” — osobny overlay tworzony po kartach (na wierzchu
+        // w z-order), wyśrodkowany nad treścią strony.
+        if let Some(wv) = self.about_wv.borrow().as_ref() {
+            let bounds = if self.about_open.get() {
+                let (w, h) = self
+                    .window
+                    .borrow()
+                    .as_ref()
+                    .map(|win| {
+                        let s = win.inner_size();
+                        (s.width, s.height)
+                    })
+                    .unwrap_or((1280, 800));
+                let top = self.chrome_height.get();
+                let area_h = h.saturating_sub(top);
+                let pw = 460u32.min(w.saturating_sub(40));
+                let ph = 400u32.min(area_h.saturating_sub(40));
+                Rect {
+                    position: PhysicalPosition {
+                        x: ((w.saturating_sub(pw)) / 2) as i32,
+                        y: (top as i32) + ((area_h.saturating_sub(ph)) / 2) as i32,
+                    }
+                    .into(),
+                    size: PhysicalSize {
+                        width: pw,
+                        height: ph,
+                    }
+                    .into(),
+                }
+            } else {
+                hidden_rect()
+            };
+            let _ = wv.set_bounds(bounds);
+        }
+        let open = self.panel_open.get();
+        if let Some(panel) = self.panel.borrow().as_ref() {
+            let section = self.panel_section.borrow().clone();
+            let bounds = if open && section == "menu" {
+                // Menu ☰ — mały overlay pod paskiem narzędzi, nad treścią strony.
+                let top = self.chrome_height.get() as i32 + 6;
+                Rect {
+                    position: PhysicalPosition { x: 14, y: top }.into(),
+                    size: PhysicalSize {
+                        width: 272,
+                        height: 292,
+                    }
+                    .into(),
+                }
+            } else if open {
+                let (w, h) = self
+                    .window
+                    .borrow()
+                    .as_ref()
+                    .map(|win| {
+                        let s = win.inner_size();
+                        (s.width, s.height)
+                    })
+                    .unwrap_or((1280, 800));
+                let top = self.chrome_height.get() as i32;
+                Rect {
+                    position: PhysicalPosition {
+                        x: w.saturating_sub(crate::browser::PANEL_WIDTH) as i32,
+                        y: top,
+                    }
+                    .into(),
+                    size: PhysicalSize {
+                        width: crate::browser::PANEL_WIDTH,
+                        height: h.saturating_sub(top as u32),
+                    }
+                    .into(),
+                }
+            } else {
+                hidden_rect()
+            };
+            let _ = panel.set_bounds(bounds);
+        }
+    }
+
+    pub fn toggle_panel(self: &Rc<Self>, section: Option<String>) {
+        if self.about_open.get() {
+            self.close_about();
+            self.layout_panel();
+            self.push_state();
+            return;
+        }
+        if self.panel_open.get() {
+            self.panel_open.set(false);
+        } else {
+            self.panel_open.set(true);
+            match section {
+                Some(s) => *self.panel_section.borrow_mut() = s,
+                None => {
+                    if self.panel_section.borrow().as_str() == "about" {
+                        *self.panel_section.borrow_mut() = "videos".to_string();
+                    }
+                }
+            }
+        }
+        self.layout_panel();
+        self.push_state();
+    }
+
+    /// „O programie” — overlay tworzony leniwie (po kartach, więc jest
+    /// na wierzchu w z-order i nie chowa się pod treścią strony).
+    pub fn open_about(self: &Rc<Self>) {
+        if self.about_wv.borrow().is_none() {
+            let html = include_str!("../../../assets/about.html")
+                .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"));
+            let shared_ipc = self.clone();
+            let wv = WebViewBuilder::new()
+                .with_bounds(hidden_rect())
+                .with_html(html)
+                .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
+                .build_as_child(
+                    self.window
+                        .borrow()
+                        .as_ref()
+                        .expect("Okno nie jest dostępne"),
+                )
+                .expect("Nie można utworzyć okna „O programie”");
+            *self.about_wv.borrow_mut() = Some(wv);
+        }
+        self.about_open.set(true);
+    }
+
+    pub fn close_about(self: &Rc<Self>) {
+        self.about_open.set(false);
+    }
+
+    /// Menu ☰ — osobny overlay webview, tworzony leniwie (po kartach,
+    /// więc jest na wierzchu w z-order).
+    pub fn toggle_menu_overlay(self: &Rc<Self>) {
+        if self.menu_open.get() {
+            self.menu_open.set(false);
+            if let Some(wv) = self.menu_wv.borrow().as_ref() {
+                let _ = wv.set_bounds(hidden_rect());
+            }
+            return;
+        }
+        if self.menu_wv.borrow().is_none() {
+            let html = include_str!("../../../assets/menu.html")
+                .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+                .replace("<!--JS-->", include_str!("../../../assets/js/menu.js"));
+            let shared_ipc = self.clone();
+            let wv = WebViewBuilder::new()
+                .with_bounds(hidden_rect())
+                .with_html(html)
+                .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
+                .build_as_child(
+                    self.window
+                        .borrow()
+                        .as_ref()
+                        .expect("Okno nie jest dostępne"),
+                )
+                .expect("Nie można utworzyć menu WebView2");
+            *self.menu_wv.borrow_mut() = Some(wv);
+        }
+        self.menu_open.set(true);
+        let top = self.chrome_height.get() as i32 + 6;
+        if let Some(wv) = self.menu_wv.borrow().as_ref() {
+            let _ = wv.set_bounds(Rect {
+                position: PhysicalPosition { x: 14, y: top }.into(),
+                size: PhysicalSize {
+                    width: 272,
+                    height: 292,
+                }
+                .into(),
+            });
+        }
+    }
+
+    pub fn open_panel(self: &Rc<Self>, section: String) {
+        if section == "about" {
+            self.panel_open.set(false);
+            self.open_about();
+        } else {
+            self.close_about();
+            self.panel_open.set(true);
+            *self.panel_section.borrow_mut() = section;
+        }
+        self.layout_panel();
+        self.push_state();
+    }
+
+    pub fn handle_shortcut(self: &Rc<Self>, key: &str) {
+        match key {
+            "t" | "n" => {
+                let _ = self.proxy.send_event(crate::browser::UiEvent::NewTab(None));
+            }
+            "restore" => {
+                let _ = self.proxy.send_event(crate::browser::UiEvent::RestoreTab);
+            }
+            "next_tab" => self.step_tab(true),
+            "prev_tab" => self.step_tab(false),
+            "w" => {
+                if let Some(id) = self.active_tab_id() {
+                    self.close_tab(id);
+                }
+            }
+            "r" => {
+                let tabs = self.tabs.borrow();
+                if let Some(tab) = tabs.get(self.active_tab.get()) {
+                    let _ = tab.webview.evaluate_script("location.reload()");
+                }
+            }
+            "l" => {
+                if let Some(chrome) = self.chrome.borrow().as_ref() {
+                    let _ = chrome.evaluate_script(
+                        "var i=document.getElementById('url');if(i){i.focus();i.select();}",
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> String {
+    let value = input.trim();
+    if value.is_empty() {
+        return "https://www.google.com".to_string();
+    }
+    if value.starts_with("https://") || value.starts_with("http://") {
+        return value.to_string();
+    }
+    if value.contains(' ') || !value.contains('.') {
+        return settings.search_url(value);
+    }
+    format!("https://{value}")
+}

@@ -1,0 +1,18 @@
+function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
+function mi(icon,label,fn){return `<button class="mi" onclick="${fn}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>${label}</button>`}
+const close="send('toggle_menu')";
+const act=(a,v)=>v?`send('${a}','${v}')`:`send('${a}')`;
+document.getElementById('m').innerHTML=[
+  mi('<path d="M12 5v14M5 12h14"/>','Nowa karta',`${act('new_tab')};${close}`),
+  mi('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>','Nowe okno',`${act('new_window')};${close}`),
+  '<div class="mi-sep"></div>',
+  mi('<path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/>','Pobrane pliki',`${act('downloads_tab')};${close}`),
+  mi('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/>','Wykryte wideo',`${act('open_panel','videos')};${close}`),
+  '<div class="mi-sep"></div>',
+  mi('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',`${act('open_panel','history')};${close}`),
+  mi('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',`${act('open_panel','bookmarks')};${close}`),
+  '<div class="mi-sep"></div>',
+  mi('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>','Rozszerzenia',`${act('open_panel','extensions')};${close}`),
+  mi('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>','Ustawienia',`${act('open_panel','settings')};${close}`),
+  mi('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>','O programie',`${act('open_panel','about')};${close}`),
+].join('');
