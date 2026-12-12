@@ -31,7 +31,7 @@ Gotowy skrypt Inno Setup 6: `installer.iss` (sprawdza WebView2 Runtime, skróty 
 cargo build --release
 # 2. skompiluj instalator (wymaga Inno Setup 6)
 iscc installer.iss
-# wynik: installer\GitSurf-Setup-0.4.0.exe
+# wynik: installer\GitSurf-Setup-0.4.1.exe
 ```
 
 ## Co jest zaimplementowane
@@ -41,20 +41,21 @@ iscc installer.iss
 - **Menu ☰** — Nowa karta, Nowe okno, Pobrane pliki, Pobrane filmy, Video Detector, Historia, Zakładki, Hasła, GitSurf Shield, Rozszerzenia, Ustawienia, O programie.
 - **Download Manager** — własny downloader (reqwest+tokio): nazwa, rozmiar, typ, pasek postępu, prędkość, pauza/wznowienie (HTTP Range), anulowanie, ponawianie, wybór folderu, otwieranie pliku/folderu, opcja auto-otwierania po pobraniu. Pliki lądują w `%USERPROFILE%\Downloads\GitSurf`.
 - **Pobrane filmy** — filtr pobrań po rozszerzeniach wideo (MP4/WebM/MKV/AVI/MOV/HLS/DASH).
-- **Video Detector** — skanowanie DOM i `performance` resources: MP4, WebM, HLS (.m3u8), DASH (.mpd); jakość HLS/DASH pobierana z playlist; przycisk pobierania dla plików bezpośrednich.
+- **Video Detector** — skanowanie DOM i `performance` resources: MP4, WebM, HLS (.m3u8), DASH (.mpd), strumienie MSE (blob:); jakość HLS/DASH pobierana z playlist, rozmiar plików MP4/WebM przez HEAD; pobieranie plików wideo i playlist HLS/DASH (jako pliki tekstowe).
 - **Historia** — SQLite (`%APPDATA%\GitSurf\gitsurf.db`): URL, tytuł, data/godzina, favicon; deduplikacja kolejnych wpisów; wyszukiwanie, filtrowanie po dacie (dzisiaj/tydzień/miesiąc), usuwanie wpisów, czyszczenie. Zapisywana przy każdym załadowaniu strony (wyłączane w Ustawieniach).
 - **Zakładki** — gwiazdka ★ w pasku adresu (dodaj/usuń, stan zapisu), pasek zakładek pod adresem (włączany w Ustawieniach), panel z favicon/datą dodania/folderem, wyszukiwanie, edycja tytułu i folderu, grupowanie, zmiana kolejności (↑↓), usuwanie, import (Netscape HTML / JSON) i **eksport HTML**.
 - **Sesja** — automatyczny zapis otwartych kart (URL, tytuł, przypięcie, kolejność, aktywna) do SQLite `browser_sessions`/`session_tabs` — throttlowany co ~2 s i przy każdej zmianie, oraz natychmiast przy zamykaniu. Przy starcie odtwarza wszystkie karty jako prawdziwe WebView2 (ustawienie „Przywracaj poprzednią sesję”). Opcja pytania przed zamknięciem wielu kart.
 - **Trwały profil WebView2** — wspólny `WebContext` z jawnym User Data Folder (`%LOCALAPPDATA%\GitSurf\EBWebView`) dla wszystkich webviewów: cookies, localStorage i zalogowania przetrzymują restart (o ile witryna sama nie unieważnia sesji).
 - **Menadżer haseł** — wykrywanie formularzy logowania wstrzykniętym skryptem, propozycja zapisu (Zapisz / Nigdy dla tej strony / Nie teraz), hasła szyfrowane **Windows DPAPI** (CryptProtectData) — w SQLite tylko blob, nigdy plaintext; panel Hasła z wyszukiwaniem, edycją loginu, usuwaniem, pokazywaniem/ kopiowaniem hasła (odszyfrowanie tylko do panelu, auto-czyszczenie po 30 s) i eksportem z ostrzeżeniem. Autouzupełnianie po domenie z fallbackiem na domeny nadrzędne; hasła nie trafiają do logów ani stanu JSON. Zwykłe strony nie mogą wołać uprzywilejowanych akcji IPC (whitelist).
 - **Ustawienia** — motyw ciemny/jasny/systemowy, wyszukiwarka, strona główna, kolor akcentu, folder pobierania, auto-otwieranie pobrań, uruchamianie z systemem (rejestr Run), czyszczenie historii przy zamknięciu, **eksport/import ustawień (JSON)**, sekcja Prywatność i dane (historia, hasła, autouzupełnianie, sesja, pasek zakładek, czyszczenie przy zamykaniu).
-- **GitSurf Shield** — blokada popupów (licznik zablokowanych), filtry kosmetyczne EasyList/EasyPrivacy/AdGuard Base/AdGuard Tracking Protection z cache i ręczną aktualizacją, własne reguły CSS zapisywane w SQLite z możliwością usuwania, dedykowany panel z statystykami.
+- **GitSurf Shield** — blokada popupów (licznik zablokowanych), **filtr żądań sieciowych** przez natywne WebView2 `WebResourceRequested` (własna warstwa COM `webview2-com`, bez modyfikacji wry): reguły EasyList/EasyPrivacy/AdGuard Base/AdGuard Tracking Protection z cache per-lista i ręczną aktualizacją, własne reguły, statystyki zablokowanych żądań. Obsługiwany podzbiór składni ABP: `||`, `|`, `^`, `*`, `@@`, `$domain`, `$third-party`, `$important`, `$match-case` i typy zasobów (script, image, stylesheet, font, media, document, xmlhttprequest, websocket, ping, csp, object, subdocument, popup) — reguły z nieobsługiwanymi opcjami (np. `$replace`, `$csp=`, `$webrtc`) są pomijane. Filtry kosmetyczne CSS (element hiding) z tych samych list, dedykowany panel z listami filtrów i statystykami.
 - **Prywatność** — czyszczenie cookies, pamięci podręcznej i danych przeglądania WebView2 (`ClearBrowsingDataAll`) dla wszystkich kart z poziomu Ustawień.
+- **Oszczędzanie RAM** — nieaktywne karty dostają `MemoryUsageLevel::Low` (WebView2 sam przycina pamięć; stan stron zostaje zachowany).
 
 ## Ograniczenia (uczciwie)
-- **Blokada żądań sieciowych** (EasyList network rules) wymaga WebView2 `WebResourceRequested`, którego `wry 0.53` nie eksponuje — Shield blokuje popupy i aplikuje filtry kosmetyczne (CSS), ale nie filtruje requestów.
+- **Składnia ABP to podzbiór** — obsługiwane są reguły blokujące/wyjątkowe z podstawowymi opcjami; reguły z opcjami takimi jak `$replace`, `$csp=`, `$webrtc`, `$method`, `$to`/`$from` są pomijane (nie nadmiernie blokują). Detekcja third-party opiera się na nagłówku Referer (przybliżenie).
 - **Rozszerzenia Chrome/Edge** — WebView2 ich nie obsługuje (panel Rozszerzenia informuje o tym).
-- **Pobieranie HLS/DASH** — wymaga ffmpeg; przycisk jest celowo wyłączony dla strumieni.
+- **Pobieranie HLS/DASH** — pobierany jest plik playlisty (.m3u8/.mpd), nie scalony film; do pełnego pobrania strumienia potrzebny jest zewnętrzny ffmpeg.
 - **Pauza pobierania** — serwer musi obsługiwać HTTP Range; w przeciwnym razie wznowienie zaczyna od nowa.
 - **Autouzupełnianie haseł** — przy wielu kontach na jednej domenie wypełniane jest ostatnio używane; wybór konta odbywa się w panelu Hasła. Logowania nie są gwarantowane na stronach unieważniających sesję (np. część banków).
 - **Eksport haseł** — plik JSON zawiera hasła w postaci jawnej (za potwierdzeniem); trzymaj go bezpiecznie.
@@ -69,7 +70,7 @@ src/
   browser/tabs/      — karty WebView2, skróty, nawigacja
   downloads/         — menedżer pobierania (tokio/reqwest)
   video_detector/    — skrypt skanujący + jakość HLS/DASH
-  adblock/           — GitSurf Shield
+  adblock/           — GitSurf Shield (filtry CSS + sieciowe, net_win.rs = WebView2 COM)
   history/ bookmarks/ settings/ database/ utils/
   passwords/         — DPAPI, wykrywanie logowania, autouzupełnianie
   sessions/          — zapis/odczyt sesji kart

@@ -92,16 +92,17 @@ function renderDownloads(){
 function renderVideos(){
   const list=state.videos.slice().reverse();
   const body=list.length?list.map(v=>{
-    const canDl=v.kind==='MP4'||v.kind==='WebM'||v.kind==='Wideo';
+    const canDl=v.kind!=='MSE';
+    const meta=[v.quality,fmtSize(v.size)].filter(Boolean).join(' · ');
     return `<div class="item">
       <div class="r1"><span class="kind ${esc(v.kind)}">${esc(v.kind)}</span><span class="name" title="${esc(v.url)}">${esc(shortUrl(v.url))}</span></div>
-      <div class="r2">${esc(v.page||'')} ${v.quality?'· jakość: '+esc(v.quality):''}</div>
+      <div class="r2">${esc(v.page||'')}${meta?' · '+esc(meta):''}</div>
       <div class="r3"><span class="mini-btns"><button title="Kopiuj URL" onclick="navigator.clipboard.writeText('${esc(v.url).replace(/'/g,"\\'")}')">Kopiuj</button>
       ${v.page?`<button title="Otwórz stronę w nowej karcie" onclick="send('new_tab','${esc(v.page).replace(/'/g,"\\'")}')">Otwórz</button>`:''}
-      <button ${canDl?'':'disabled title="HLS/DASH: pobranie strumienia wymaga ffmpeg"'} onclick="send('video_download','${v.id}')">Pobierz</button></span></div>
+      <button ${canDl?'':'disabled title="Strumień MSE (blob:) — pobranie wymaga przechwycenia segmentów"'} onclick="send('video_download','${v.id}')">Pobierz</button></span></div>
     </div>`;
   }).join(''):'<div class="empty">Brak wykrytych wideo.<br>Otwórz stronę z filmem, playlistą HLS (.m3u8) lub DASH (.mpd).</div>';
-  return `<div class="phead"><div><h2>Video Detector</h2><div class="sub">MP4 · WebM · HLS · DASH — wykrywanie w locie</div></div>
+  return `<div class="phead"><div><h2>Video Detector</h2><div class="sub">MP4 · WebM · HLS · DASH · MSE — wykrywanie w locie</div></div>
     <div class="pactions"><button class="btn small" onclick="send('clear_videos')">Wyczyść</button></div></div>${noticeHtml()}${body}`;
 }
 
@@ -122,13 +123,20 @@ function renderVideosDl(){
 function renderShield(){
   const sh=state.shield||{};
   const rules=sh.rules_list||[];
+  const lists=sh.lists||[];
+  const listsHtml=lists.length?`<div class="item" style="display:block">
+      <div class="lab" style="margin-bottom:8px">Listy filtrów</div>
+      ${lists.map(l=>`<div class="setrow"><div><div class="lab" style="font-size:12px">${esc(l.name)}</div><div class="desc">${l.rules||0} reguł sieciowych</div></div>
+        <button class="toggle ${l.enabled?'on':''}" onclick="send('toggle_shield_list','${esc(l.name)}')"></button></div>`).join('')}
+    </div>`:'';
   const body=`
     <div class="item" style="display:block">
-      <div class="setrow"><div><div class="lab">Ochrona GitSurf Shield</div><div class="desc">${sh.enabled?'Włączona':'Wyłączona'} · ${sh.rules||0} reguł filtrów · zablokowano: ${sh.blocked||0} popupów</div></div>
+      <div class="setrow"><div><div class="lab">Ochrona GitSurf Shield</div><div class="desc">${sh.enabled?'Włączona':'Wyłączona'} · ${sh.rules||0} reguł kosmetycznych · ${sh.net_rules||0} reguł sieciowych · zablokowano: ${sh.blocked||0} popupów, ${sh.net_blocked||0} żądań</div></div>
         <span style="display:flex;gap:8px;align-items:center"><button class="toggle ${sh.enabled?'on':''}" onclick="send('toggle_shield')"></button><button class="btn small" onclick="send('refresh_filters')">Odśwież filtry</button></span></div>
       <div class="setrow"><div><div class="lab">Ostatnia aktualizacja</div><div class="desc">${esc(sh.last_refresh||'filtry niepobrane')}</div></div></div>
       <div class="setrow"><div><div class="lab">Zakres ochrony</div><div class="desc">${esc(sh.note||'')}</div></div></div>
     </div>
+    ${listsHtml}
     <div class="item" style="display:block">
       <div class="lab" style="margin-bottom:8px">Własne reguły (${rules.length})</div>
       <div style="display:flex;gap:7px;margin-bottom:10px"><input type="text" class="set" id="shieldRule2" placeholder="np. .reklama, #ads" style="flex:1" onkeydown="if(event.key==='Enter')addShieldRule2()"><button class="btn small" onclick="addShieldRule2()">Dodaj</button></div>

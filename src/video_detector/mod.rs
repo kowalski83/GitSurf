@@ -7,6 +7,8 @@ pub struct VideoItem {
     pub url: String,
     pub page: String,
     pub quality: Option<String>,
+    /// Rozmiar pliku w bajtach (jeśli znany — tylko dla plików MP4/WebM).
+    pub size: Option<u64>,
 }
 
 /// Skrypt wstrzykiwany do każdej strony: skanuje DOM i zasoby sieciowe.
@@ -22,19 +24,25 @@ pub const SCAN_JS: &str = r#"
     [/\.webm(\?|#|$)/i, 'WebM']
   ];
   function kindOf(u) {
+    if (u.startsWith('blob:')) return 'MSE';
     for (const [re, k] of KIND) if (re.test(u)) return k;
     return 'Wideo';
   }
-  function send(kind, url) {
+  function qualityOf(v) {
+    const h = v.videoHeight || (v.getVideoPlaybackQuality && 0);
+    return h ? h + 'p' : null;
+  }
+  function send(kind, url, quality) {
     if (!url || url.startsWith('data:') || seen.has(url)) return;
     seen.add(url);
-    try { window.ipc.postMessage(JSON.stringify({ action: 'video', kind: kind, url: url })); } catch (e) {}
+    try { window.ipc.postMessage(JSON.stringify({ action: 'video', kind: kind, url: url, quality: quality || null })); } catch (e) {}
   }
   function scan() {
     document.querySelectorAll('video').forEach(v => {
+      const q = qualityOf(v);
       const urls = [v.src, v.currentSrc];
       v.querySelectorAll('source').forEach(s => urls.push(s.src));
-      urls.forEach(u => u && send(kindOf(u), u));
+      urls.forEach(u => u && send(kindOf(u), u, q));
     });
     document.querySelectorAll('source[src]').forEach(s => send(kindOf(s.src), s.src));
     document.querySelectorAll('a[href]').forEach(a => {

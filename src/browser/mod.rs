@@ -21,7 +21,12 @@ pub const PANEL_WIDTH: u32 = 400;
 pub enum UiEvent {
     Download(DownloadUpdate),
     VideoQuality { url: String, quality: String },
-    FiltersReady { css: String, count: usize },
+    VideoSize { url: String, size: Option<u64> },
+    FiltersReady {
+        css: String,
+        count: usize,
+        net: crate::adblock::NetworkFilter,
+    },
     FiltersFailed(String),
     NewTab(Option<String>),
     RestoreTab,
@@ -41,6 +46,7 @@ pub struct UiMessage {
     pub origin: Option<String>,
     pub username: Option<String>,
     pub password: Option<String>,
+    pub quality: Option<String>,
 }
 
 /// Oczekujące potwierdzenie zapisu hasła (hasło tylko w pamięci, nie w bazie).
@@ -328,7 +334,13 @@ impl BrowserShared {
         self.push_state();
     }
 
-    pub fn add_video(self: &Rc<Self>, kind: String, url: String, page: String) {
+    pub fn add_video(
+        self: &Rc<Self>,
+        kind: String,
+        url: String,
+        page: String,
+        quality: Option<String>,
+    ) {
         {
             let mut videos = self.videos.borrow_mut();
             if videos.iter().any(|v| v.url == url) {
@@ -340,7 +352,8 @@ impl BrowserShared {
                 kind: kind.clone(),
                 url: url.clone(),
                 page,
-                quality: None,
+                quality: quality.clone(),
+                size: None,
             });
         }
         self.push_state();
@@ -350,14 +363,28 @@ impl BrowserShared {
             let client = self.http.clone();
             let proxy = self.proxy.clone();
             let url2 = url.clone();
+            let kind2 = kind.clone();
             self.rt.spawn(async move {
-                let quality = if kind == "HLS" {
+                let quality = if kind2 == "HLS" {
                     crate::video_detector::hls_quality(&client, &url2).await
                 } else {
                     crate::video_detector::dash_quality(&client, &url2).await
                 };
                 if let Some(q) = quality {
                     let _ = proxy.send_event(UiEvent::VideoQuality { url: url2, quality: q });
+                }
+            });
+        }
+
+        // Rozmiar pliku dla bezpośrednich plików wideo (HEAD).
+        if matches!(kind.as_str(), "MP4" | "WebM" | "Wideo") {
+            let client = self.http.clone();
+            let proxy = self.proxy.clone();
+            let url2 = url.clone();
+            self.rt.spawn(async move {
+                let size = probe_content_length(&client, &url2).await;
+                if size.is_some() {
+                    let _ = proxy.send_event(UiEvent::VideoSize { url: url2, size });
                 }
             });
         }
@@ -943,15 +970,28 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             shared.apply_shield_to_tabs();
             shared.push_state();
         }
+        "toggle_shield_list" => {
+            if let Some(name) = msg.value {
+                if shared.shield.toggle_list(&name).is_some() {
+                    // Zapisz włączone listy i odbuduj filtr z cache.
+                    let names = shared.shield.enabled_list_names().join(",");
+                    shared.db.setting_set("shield_lists", &names);
+                    let cache = crate::database::data_dir().join("filters");
+                    shared.shield.rebuild_net_from_cache(&cache);
+                    shared.push_state();
+                }
+            }
+        }
         "refresh_filters" => {
             let client = shared.http.clone();
             let rt = shared.rt.clone();
             let proxy = shared.proxy.clone();
             let cache = crate::database::data_dir().join("filters");
+            let lists = shared.shield.lists.lock().unwrap().clone();
             rt.spawn(async move {
-                match crate::adblock::refresh_filters(&client, &cache).await {
-                    Ok((css, count)) => {
-                        let _ = proxy.send_event(UiEvent::FiltersReady { css, count });
+                match crate::adblock::refresh_filters(&client, &cache, &lists).await {
+                    Ok((css, count, net)) => {
+                        let _ = proxy.send_event(UiEvent::FiltersReady { css, count, net });
                     }
                     Err(e) => {
                         let _ = proxy.send_event(UiEvent::FiltersFailed(e));
@@ -1026,21 +1066,17 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             if let Some(id) = msg.value.and_then(|v| v.parse::<u64>().ok()) {
                 let video = shared.videos.borrow().iter().find(|v| v.id == id).cloned();
                 if let Some(v) = video {
-                    if v.kind == "MP4" || v.kind == "WebM" || v.kind == "Wideo" {
-                        let name = v
-                            .url
-                            .rsplit('/')
-                            .next()
-                            .filter(|s| !s.is_empty())
-                            .map(|s| s.to_string());
-                        shared
-                            .downloads_mgr
-                            .begin(shared, &v.url, name.as_deref(), None);
-                    } else {
-                        shared.set_notice(
-                            "HLS/DASH to strumienie — pobranie wymaga ffmpeg. Niedostępne.",
-                        );
-                    }
+                    // MP4/WebM — plik wideo; HLS/DASH — playlist (.m3u8/.mpd),
+                    // legalnie dostępna jako zwykły plik tekstowy.
+                    let name = v
+                        .url
+                        .rsplit('/')
+                        .next()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.to_string());
+                    shared
+                        .downloads_mgr
+                        .begin(shared, &v.url, name.as_deref(), None);
                 }
             }
         }
@@ -1100,6 +1136,22 @@ fn apply_setting(shared: &Rc<BrowserShared>, key: &str, value: &str) {
     shared.settings.borrow().save(&shared.db);
     shared.update_chrome_height();
     shared.push_state();
+}
+
+/// HEAD request → Content-Length (rozmiar pliku wideo, jeśli serwer go podaje).
+async fn probe_content_length(client: &reqwest::Client, url: &str) -> Option<u64> {
+    let resp = client
+        .head(url)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .ok()?;
+    resp.headers()
+        .get(reqwest::header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
 }
 
 fn set_launch_at_startup(enabled: bool) {

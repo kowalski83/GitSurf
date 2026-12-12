@@ -2,7 +2,7 @@
 ; Kompilacja: iscc installer.iss   (wymaga Inno Setup 6.x)
 
 #define MyAppName "GitSurf Browser"
-#define MyAppVersion "0.4.0"
+#define MyAppVersion "0.4.1"
 #define MyAppExeName "gitsurf.exe"
 
 [Setup]

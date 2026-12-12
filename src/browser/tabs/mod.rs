@@ -345,6 +345,7 @@ impl BrowserShared {
         let shared_load = self.clone();
         let shared_dl_start = self.clone();
         let shield = self.shield.clone();
+        let shield_net = self.shield.clone();
         let tab_id = id;
         // WewnÄ™trzne strony GitSurf (html=Some) mogÄ… woĹ‚aÄ‡ peĹ‚ne API UI;
         // zwykĹ‚e strony â€” tylko video/favicon/shortcut/credential_*.
@@ -367,7 +368,7 @@ impl BrowserShared {
                                     .find(|t| t.id == tab_id)
                                     .map(|t| t.url.clone())
                                     .unwrap_or_default();
-                                shared_ipc.add_video(kind, url, page);
+                                shared_ipc.add_video(kind, url, page, msg.quality);
                             }
                         }
                         "favicon" => {
@@ -487,14 +488,21 @@ impl BrowserShared {
         if let Some(h) = html {
             builder = builder.with_html(h);
         }
-        builder
+        let webview = builder
             .build_as_child(
                 self.window
                     .borrow()
                     .as_ref()
                     .expect("Okno nie jest dostÄ™pne"),
             )
-            .expect("Nie moĹĽna utworzyÄ‡ karty WebView2")
+            .expect("Nie moĹĽna utworzyÄ‡ karty WebView2");
+        // GitSurf Shield — filtr żądań sieciowych (WebResourceRequested).
+        // Tylko dla stron http(s); strony wewnętrzne GitSurf nie ładują
+        // zasobów zewnętrznych. Handler sam sprawdza shield.enabled.
+        if !is_internal {
+            let _ = crate::adblock::attach_net_filter(&webview, shield_net);
+        }
+        webview
     }
 
     pub fn close_tab(self: &Rc<Self>, id: u64) {
@@ -636,6 +644,18 @@ impl BrowserShared {
         let active = self.active_tab.get();
         for (i, tab) in self.tabs.borrow().iter().enumerate() {
             let _ = tab.webview.set_bounds(if i == active { rect } else { hidden });
+            // Oszczędzanie RAM: nieaktywne karty dostają MemoryUsageLevel::Low
+            // (WebView2 sam przycina pamięć; stan strony pozostaje zachowany).
+            #[cfg(windows)]
+            {
+                use wry::WebViewExtWindows;
+                let level = if i == active {
+                    wry::MemoryUsageLevel::Normal
+                } else {
+                    wry::MemoryUsageLevel::Low
+                };
+                let _ = tab.webview.set_memory_usage_level(level);
+            }
         }
         if let Some(chrome) = self.chrome.borrow().as_ref() {
             let (w, _) = self
@@ -962,6 +982,16 @@ pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> S
     }
     if value.starts_with("https://") || value.starts_with("http://") {
         return value.to_string();
+    }
+    // Bezpieczeństwo: blokuj niebezpieczne schematy (javascript:, data:,
+    // vbscript:, file:) — WebView2 mógłby je wykonać w kontekście strony.
+    let lower = value.to_lowercase();
+    if let Some(scheme) = lower.split(':').next() {
+        if lower.contains(':')
+            && matches!(scheme, "javascript" | "data" | "vbscript" | "file" | "about")
+        {
+            return "about:blank".to_string();
+        }
     }
     if value.contains(' ') || !value.contains('.') {
         return settings.search_url(value);

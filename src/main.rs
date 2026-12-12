@@ -71,6 +71,17 @@ fn main() -> wry::Result<()> {
         shield.load_custom_rules(&rules);
     }
     let cache_dir = database::data_dir().join("filters");
+    // Listy filtrów Shield — stan z ustawień (domyślnie wszystkie włączone).
+    let saved_lists = db.setting_get("shield_lists");
+    *shield.lists.lock().unwrap() = adblock::lists_from_setting(saved_lists);
+    // Liczniki reguł sieciowych per lista z ostatniego refreshu.
+    {
+        let counts = adblock::load_net_counts(&cache_dir);
+        let mut lists = shield.lists.lock().unwrap();
+        for l in lists.iter_mut() {
+            l.rules = counts.get(&l.key).copied().unwrap_or(0);
+        }
+    }
     let mut have_filters = false;
     if let Some((css, count)) = adblock::load_cached(&cache_dir) {
         *shield.css.lock().unwrap() = css;
@@ -78,6 +89,12 @@ fn main() -> wry::Result<()> {
             .rules_count
             .store(count, std::sync::atomic::Ordering::Relaxed);
         have_filters = true;
+    }
+    // Filtr żądań sieciowych z cache per-list.
+    {
+        let enabled = shield.enabled_list_names();
+        let net = adblock::load_net_filter(&cache_dir, &enabled);
+        *shield.net.write().unwrap() = net;
     }
 
     let mgr = Arc::new(downloads::Manager::new());
@@ -193,9 +210,12 @@ fn main() -> wry::Result<()> {
         let rt = shared.rt.clone();
         let proxy = shared.proxy.clone();
         let cache = cache_dir.clone();
+        let lists = shared.shield.lists.lock().unwrap().clone();
         rt.spawn(async move {
-            if let Ok((css, count)) = crate::adblock::refresh_filters(&client, &cache).await {
-                let _ = proxy.send_event(UiEvent::FiltersReady { css, count });
+            if let Ok((css, count, net)) =
+                crate::adblock::refresh_filters(&client, &cache, &lists).await
+            {
+                let _ = proxy.send_event(UiEvent::FiltersReady { css, count, net });
             }
         });
     }
@@ -247,17 +267,36 @@ fn main() -> wry::Result<()> {
                 }
                 shared_loop.push_state();
             }
-            Event::UserEvent(UiEvent::FiltersReady { css, count }) => {
+            Event::UserEvent(UiEvent::VideoSize { url, size }) => {
+                if let Some(v) = shared_loop
+                    .videos
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|v| v.url == url)
+                {
+                    v.size = size;
+                }
+                shared_loop.push_state();
+            }
+            Event::UserEvent(UiEvent::FiltersReady { css, count, net }) => {
                 *shared_loop.shield.css.lock().unwrap() = css;
                 shared_loop
                     .shield
                     .rules_count
                     .store(count, std::sync::atomic::Ordering::Relaxed);
+                *shared_loop.shield.net.write().unwrap() = net;
+                // Zaktualizuj liczniki reguł per lista.
+                let counts = crate::adblock::load_net_counts(&cache_dir);
+                let mut lists = shared_loop.shield.lists.lock().unwrap();
+                for l in lists.iter_mut() {
+                    l.rules = counts.get(&l.key).copied().unwrap_or(0);
+                }
                 *shared_loop.shield.last_refresh.lock().unwrap() =
                     Some("przed chwilą".to_string());
                 shared_loop.apply_shield_to_tabs();
                 shared_loop.set_notice(&format!(
-                    "Filtry GitSurf Shield zaktualizowane: {count} reguł"
+                    "Filtry GitSurf Shield zaktualizowane: {count} reguł kosmetycznych, {} reguł sieciowych",
+                    shared_loop.shield.net.read().unwrap().count
                 ));
             }
             Event::UserEvent(UiEvent::NewTab(url)) => {

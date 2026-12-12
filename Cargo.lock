@@ -1180,7 +1180,7 @@ dependencies = [
 
 [[package]]
 name = "gitsurf"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "embed-resource",
  "futures-util",
@@ -1192,6 +1192,8 @@ dependencies = [
  "tao",
  "tokio",
  "url",
+ "webview2-com",
+ "windows 0.61.3",
  "wry",
 ]
 
