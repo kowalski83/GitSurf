@@ -213,7 +213,7 @@ function renderPasswords(){
     </div>`;
   }).join(''):'<div class="empty">Brak zapisanych haseł.<br>Hasła zapisują się po Twojej zgodzie na stronach z formularzem logowania.</div>';
   return `<div class="phead"><div><h2>Menadżer haseł</h2><div class="sub">${list.length} zapisanych logowań · szyfrowane DPAPI</div></div>
-    <div class="pactions"><input type="text" class="set" style="width:120px" placeholder="Szukaj…" value="${esc(pwQuery)}" oninput="pwQuery=this.value;render()"><button class="btn small" onclick="if(confirm('Eksport zawiera hasła w postaci JAWNEJ. Kontynuować?'))send('export_passwords')">Eksport…</button></div></div>
+    <div class="pactions"><input type="text" class="set" style="width:120px" placeholder="Szukaj…" value="${esc(pwQuery)}" oninput="pwQuery=this.value;render()"><button class="btn small" onclick="send('import_passwords')">Importuj…</button><button class="btn small" onclick="if(confirm('Eksport zawiera hasła w postaci JAWNEJ. Kontynuować?'))send('export_passwords')">Eksport…</button></div></div>
     ${noticeHtml()}${body}
     <div class="desc" style="padding:8px 4px">Hasła są szyfrowane Windows DPAPI i nie są nigdzie logowane. Kopiowanie do schowka jest Twoją odpowiedzialnością — wyczyść schowek po użyciu.</div>`;
 }
@@ -252,7 +252,6 @@ function renderAbout(){
     <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6cf6"/><stop offset="1" stop-color="#4f8cff"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#g2)"/><path d="M20 44c0-9 5-16 12-19 4-1.6 8-2 12-1.4-1.5 4-2 8-1.4 12 .7 4.6 3 8.6 6.4 11.4" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="46" cy="18" r="4" fill="#fff"/></svg>
     <h1>GitSurf Browser</h1><div class="ver">wersja 0.4.0 · Rust + WebView2</div>
     <div class="tech"><span>Rust</span><span>Wry + Tao</span><span>WebView2</span><span>SQLite</span><span>Tokio</span><span>Reqwest</span></div>
-    <button class="btn primary" style="margin-top:14px" onclick="send('toggle_panel')">Zamknij</button>
   </div>`;
 }
 

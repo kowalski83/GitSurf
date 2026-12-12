@@ -814,6 +814,26 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 }
             }
         }
+        "import_passwords" => {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Hasła (JSON/CSV)", &["json", "csv", "txt"])
+                .pick_file()
+            {
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => {
+                        let (n, skip) = crate::passwords::import(&shared.db, &text);
+                        let extra = if skip > 0 {
+                            format!(" (pominięto {skip})")
+                        } else {
+                            String::new()
+                        };
+                        shared.set_notice(&format!("Zaimportowano {n} haseł{extra}"));
+                        shared.push_state();
+                    }
+                    Err(e) => shared.set_notice(&format!("Błąd odczytu pliku: {e}")),
+                }
+            }
+        }
         "update_bookmark" => {
             if let Some(raw) = msg.value {
                 if let Ok(kv) = serde_json::from_str::<serde_json::Value>(&raw) {

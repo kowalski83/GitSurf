@@ -191,6 +191,67 @@ pub fn save(db: &Db, origin: &str, username: &str, password: &str) -> bool {
     }
 }
 
+/// Import haseł z pliku: JSON (format eksportu GitSurf — tablica
+/// obiektów {origin, username, password}) lub CSV
+/// (origin,login,hasło — separator , lub ;, opcjonalny nagłówek).
+/// Zwraca (zaimportowane, pominięte).
+pub fn import(db: &Db, text: &str) -> (usize, usize) {
+    let mut imported = 0usize;
+    let mut skipped = 0usize;
+    let trimmed = text.trim();
+    if trimmed.starts_with('[') {
+        if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(trimmed) {
+            for item in &arr {
+                let origin = item.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+                let username = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
+                let password = item.get("password").and_then(|v| v.as_str()).unwrap_or("");
+                if origin.is_empty() || username.is_empty() || password.is_empty() {
+                    skipped += 1;
+                    continue;
+                }
+                if save(db, origin, username, password) {
+                    imported += 1;
+                } else {
+                    skipped += 1;
+                }
+            }
+            return (imported, skipped);
+        }
+    }
+    for (i, line) in trimmed.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let sep = if line.contains(';') { ';' } else { ',' };
+        let parts: Vec<&str> = line.split(sep).map(|s| s.trim()).collect();
+        if parts.len() < 3 {
+            skipped += 1;
+            continue;
+        }
+        let (origin, username, password) = (parts[0], parts[1], parts[2]);
+        // Pomiń nagłówek CSV.
+        if i == 0
+            && (origin.eq_ignore_ascii_case("origin")
+                || origin.eq_ignore_ascii_case("url")
+                || origin.eq_ignore_ascii_case("site")
+                || origin.eq_ignore_ascii_case("login"))
+        {
+            continue;
+        }
+        if origin.is_empty() || username.is_empty() || password.is_empty() {
+            skipped += 1;
+            continue;
+        }
+        if save(db, origin, username, password) {
+            imported += 1;
+        } else {
+            skipped += 1;
+        }
+    }
+    (imported, skipped)
+}
+
 // ---------- JavaScript ----------
 
 /// Skrypt wstrzykiwany do każdej strony: wykrywa formularze logowania,
