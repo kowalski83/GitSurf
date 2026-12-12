@@ -84,7 +84,7 @@ function renderBmBar(){
   el.querySelectorAll('.bm').forEach(d=>{
     d.addEventListener('click',e=>{
       if(e.target.dataset.del){e.stopPropagation();send('remove_bookmark',e.target.dataset.del);return}
-      send('navigate',d.dataset.url);
+      send('new_tab',d.dataset.url);
     });
   });
 }

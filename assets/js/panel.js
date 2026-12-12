@@ -1,5 +1,7 @@
 let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null,credentials:[],credential_prompt:null};
-let section=state.panel_section||'downloads';
+// Tryb pełnoekranowy (karta „Biblioteka”): wymuszona sekcja, nawigacja lokalna.
+const FORCED=window.__gitsurfForceSection||null;
+let section=FORCED||state.panel_section||'downloads';
 const $=id=>document.getElementById(id);
 const VIDEO_EXT=/\.(mp4|webm|mkv|avi|mov|m4v|ts|m3u8|mpd)(\?|#|$)/i;
 function applyTheme(){
@@ -19,9 +21,10 @@ const ICONS={
  extensions:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 7l3 3-8 8H6v-3l8-8z"/></svg>',
  videos_dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3V9z"/></svg>',
  shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>',
- passwords:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'
+ passwords:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>',
+ help:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .3c0 1.7-2.5 2-2.5 3.7"/><path d="M12 17h.01"/></svg>'
 };
-const SECTIONS=[['videos','Video Detector'],['videos_dl','Pobrane filmy'],['history','Historia'],['bookmarks','Zakładki'],['passwords','Hasła'],['shield','GitSurf Shield'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie']];
+const SECTIONS=[['videos','Video Detector'],['videos_dl','Pobrane filmy'],['history','Historia'],['bookmarks','Zakładki'],['passwords','Hasła'],['shield','GitSurf Shield'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie'],['help','Pomoc']];
 
 function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -33,12 +36,22 @@ function fmtSpeed(b){return b?fmtSize(b)+'/s':''}
 function hostOf(u){try{return new URL(u).hostname}catch(e){return u}}
 
 function renderNav(){
-  $('pnav').innerHTML=SECTIONS.map(([id,label])=>{
+  const navSecs=FORCED?SECTIONS.filter(s=>s[0]!=='settings'):SECTIONS;
+  $('pnav').innerHTML=navSecs.map(([id,label])=>{
     const cnt=id==='downloads'?state.downloads.length:id==='videos'?state.videos.length:id==='videos_dl'?state.downloads.filter(d=>VIDEO_EXT.test(d.name)||VIDEO_EXT.test(d.url)).length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
     return `<button class="${section===id?'active':''}" data-sec="${id}">${ICONS[id]}${label}${cnt?`<span class="cnt">${cnt}</span>`:''}</button>`;
   }).join('');
-  $('pnav').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{send('open_panel',b.dataset.sec)}));
+  $('pnav').querySelectorAll('button[data-sec]').forEach(b=>b.addEventListener('click',()=>{
+    if(FORCED){section=b.dataset.sec;render()}
+    else send('open_panel',b.dataset.sec);
+  }));
+  const x=document.createElement('button');
+  x.className='pnav-x';x.title=FORCED?'Zamknij kartę':'Zamknij panel';x.textContent='✕';
+  x.addEventListener('click',()=>{if(FORCED)send('shortcut','w');else send('toggle_panel')});
+  $('pnav').appendChild(x);
 }
+// Rust może przełączyć sekcję w istniejącej karcie Biblioteki.
+window.__gitsurfSetSection=function(s){if(FORCED&&s){section=s;render()}};
 
 function noticeHtml(){return state.notice?`<div class="notice">${esc(state.notice)}</div>`:''}
 
@@ -84,6 +97,7 @@ function renderVideos(){
       <div class="r1"><span class="kind ${esc(v.kind)}">${esc(v.kind)}</span><span class="name" title="${esc(v.url)}">${esc(shortUrl(v.url))}</span></div>
       <div class="r2">${esc(v.page||'')} ${v.quality?'· jakość: '+esc(v.quality):''}</div>
       <div class="r3"><span class="mini-btns"><button title="Kopiuj URL" onclick="navigator.clipboard.writeText('${esc(v.url).replace(/'/g,"\\'")}')">Kopiuj</button>
+      ${v.page?`<button title="Otwórz stronę w nowej karcie" onclick="send('new_tab','${esc(v.page).replace(/'/g,"\\'")}')">Otwórz</button>`:''}
       <button ${canDl?'':'disabled title="HLS/DASH: pobranie strumienia wymaga ffmpeg"'} onclick="send('video_download','${v.id}')">Pobierz</button></span></div>
     </div>`;
   }).join(''):'<div class="empty">Brak wykrytych wideo.<br>Otwórz stronę z filmem, playlistą HLS (.m3u8) lub DASH (.mpd).</div>';
@@ -131,10 +145,10 @@ function renderHistory(){
   const now=Math.floor(Date.now()/1000);
   const cut=histRange==='today'?now-86400:histRange==='week'?now-7*86400:histRange==='month'?now-30*86400:0;
   const list=state.history.filter(h=>(!cut||h.visited_at>=cut)&&(!q||h.url.toLowerCase().includes(q)||(h.title||'').toLowerCase().includes(q)));
-  const body=list.length?list.map(h=>`<div class="hist-item" onclick="send('navigate','${esc(h.url).replace(/'/g,"\\'")}')">
+  const body=list.length?list.map(h=>`<div class="hist-item" onclick="send('new_tab','${esc(h.url).replace(/'/g,"\\'")}')">
       ${favImg(h.favicon)}
       <div style="flex:1;min-width:0"><div class="h-title">${esc(h.title||h.url)}</div><div class="h-url">${esc(h.url)}</div><div class="h-date">${fmtDate(h.visited_at)}</div></div>
-      <button class="btn small" onclick="event.stopPropagation();send('navigate','${esc(h.url).replace(/'/g,"\\'")}')">Otwórz</button>
+      <button class="btn small" onclick="event.stopPropagation();send('new_tab','${esc(h.url).replace(/'/g,"\\'")}')">Otwórz</button>
       <button class="btn small" onclick="event.stopPropagation();send('delete_history','${h.id}')">Usuń</button>
     </div>`).join(''):'<div class="empty">Historia jest pusta.</div>';
   return `<div class="phead"><div><h2>Historia</h2><div class="sub">${list.length} z ${state.history.length} wpisów</div></div>
@@ -164,7 +178,7 @@ function renderBookmarks(){
         <div class="mini-btns" style="margin-left:0"><button class="btn small primary" onclick='saveBookmark(state.bookmarks.find(x=>x.id===${b.id}))'>Zapisz</button><button class="btn small" onclick="bmEdit=null;render()">Anuluj</button></div>
       </div>`;
     }else{
-      body+=`<div class="hist-item" onclick="send('navigate','${esc(b.url).replace(/'/g,"\\'")}')">
+      body+=`<div class="hist-item" onclick="send('new_tab','${esc(b.url).replace(/'/g,"\\'")}')">
         ${favImg(b.favicon)}
         <div style="flex:1;min-width:0"><div class="h-title">${esc(b.title||b.url)}</div><div class="h-url">${esc(b.url)}</div><div class="h-date">${b.created_at?fmtDate(b.created_at):''}${f?' · 📁 '+esc(f):''}</div></div>
         <span class="mini-btns" style="flex-direction:column;gap:2px">
@@ -242,26 +256,51 @@ function renderAbout(){
   </div>`;
 }
 
+function renderHelp(){
+  return `<div class="phead"><div><h2>Pomoc</h2><div class="sub">GitSurf Browser 0.4.0</div></div></div>
+  <div class="item" style="display:block;line-height:1.8">
+    <div class="lab" style="margin-bottom:6px">Skróty klawiszowe</div>
+    <div class="desc">Ctrl+T nowa karta · Ctrl+W zamknij kartę · Ctrl+L adres · Ctrl+R odśwież · Ctrl+N nowa karta · Ctrl+Shift+T przywróć kartę · Ctrl+Tab / Ctrl+Shift+Tab następna/poprzednia karta</div>
+  </div>
+  <div class="item" style="display:block;line-height:1.8">
+    <div class="lab" style="margin-bottom:6px">Moduły</div>
+    <div class="desc">Historia i zakładki — kliknięcie otwiera stronę w <b>nowej karcie</b>. Menedżer haseł — hasła szyfrowane Windows DPAPI, autouzupełnianie na znanych stronach. GitSurf Shield — blokada popupów i filtry kosmetyczne. Video Detector — MP4/WebM/HLS/DASH. Download Manager — postęp, pauza, wznowienie.</div>
+  </div>
+  <div class="item" style="display:block;line-height:1.8">
+    <div class="lab" style="margin-bottom:6px">Prywatność</div>
+    <div class="desc">Menu → Nowe okno prywatne otwiera okno bez zapisywania cookies, historii, sesji i haseł. Sesja kart przywraca się automatycznie po restarcie (Ustawienia → Przywracaj poprzednią sesję).</div>
+  </div>
+  <div class="item" style="display:block;line-height:1.8">
+    <div class="lab" style="margin-bottom:6px">Dane</div>
+    <div class="desc">Baza SQLite: %APPDATA%\\GitSurf\\gitsurf.db · Profil WebView2: %LOCALAPPDATA%\\GitSurf\\EBWebView · Pobrania: %USERPROFILE%\\Downloads\\GitSurf</div>
+  </div>`;
+}
+
 function menuItem(icon,label,fn){return `<button class="mi" onclick="${fn}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>${label}</button>`}
+function menuHead(label){return `<div class="mi-head">${label}</div>`}
 function renderMenu(){
   const act=(a,v)=>v?`send('${a}','${v}')`:`send('${a}')`;
   const close="send('toggle_panel')";
   const items=[
+    menuHead('Nawigacja'),
     menuItem('<path d="M12 5v14M5 12h14"/>','Nowa karta',`${act('new_tab')};${close}`),
     menuItem('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>','Nowe okno',`${act('new_window')};${close}`),
-    '<div class="mi-sep"></div>',
-    menuItem('<path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/>','Pobrane pliki',`${act('downloads_tab')};${close}`),
-    menuItem('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/>','Pobrane filmy',act('open_panel','videos_dl')),
-    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M10 2h4"/>','Video Detector',act('open_panel','videos')),
-    '<div class="mi-sep"></div>',
+    menuItem('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/>','Nowe okno prywatne',`${act('new_window_private')};${close}`),
     menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',act('open_panel','history')),
     menuItem('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',act('open_panel','bookmarks')),
-    menuItem('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>','Hasła',act('open_panel','passwords')),
+    menuItem('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>','Menedżer haseł',act('open_panel','passwords')),
+    menuItem('<path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/>','Pobrane pliki',`${act('downloads_tab')};${close}`),
+    menuItem('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3V9z"/>','Pobrane filmy',act('open_panel','videos_dl')),
     '<div class="mi-sep"></div>',
+    menuHead('Bezpieczeństwo i narzędzia'),
     menuItem('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>','GitSurf Shield',act('open_panel','shield')),
     menuItem('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>','Rozszerzenia',act('open_panel','extensions')),
-    menuItem('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>','Ustawienia',act('open_panel','settings')),
-    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>','O programie',act('open_panel','about')),
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M10 2h4"/>','Video Detector',act('open_panel','videos')),
+    menuItem('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>','Ustawienia',`${act('open_panel','settings')};${close}`),
+    '<div class="mi-sep"></div>',
+    menuHead('Informacje'),
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .3c0 1.7-2.5 2-2.5 3.7"/><path d="M12 17h.01"/>','Pomoc',act('open_panel','help')),
+    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>','Informacje o GitSurf',act('open_panel','about')),
   ];
   return `<div class="pmenu">${items.join('')}</div>`;
 }
@@ -271,7 +310,7 @@ function render(){
     document.documentElement.style.setProperty('--accent',state.settings.accent);
   }
   applyTheme();
-  if(state.panel_section&&state.panel_section!==section){section=state.panel_section}
+  if(!FORCED&&state.panel_section&&state.panel_section!==section){section=state.panel_section}
   if(section==='downloads')section='videos';
   document.body.classList.toggle('about-mode',section==='about');
   document.body.classList.toggle('menu-mode',section==='menu');
@@ -286,6 +325,7 @@ function render(){
   else if(section==='bookmarks')body.innerHTML=renderBookmarks();
   else if(section==='passwords')body.innerHTML=renderPasswords();
   else if(section==='extensions')body.innerHTML=renderExtensions();
+  else if(section==='help')body.innerHTML=renderHelp();
   else body.innerHTML=renderAbout();
 }
 

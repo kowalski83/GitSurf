@@ -27,6 +27,7 @@ pub enum UiEvent {
     RestoreTab,
     DownloadsTab,
     SettingsTab,
+    LibraryTab(String),
     ToggleMenu,
 }
 
@@ -72,6 +73,7 @@ pub struct BrowserShared {
     pub chrome_height: Cell<u32>,
     pub downloads_tab_id: Cell<Option<u64>>,
     pub settings_tab_id: Cell<Option<u64>>,
+    pub library_tab_id: Cell<Option<u64>>,
     pub panel_open: Cell<bool>,
     pub panel_section: RefCell<String>,
     pub notice: RefCell<Option<String>>,
@@ -88,6 +90,9 @@ pub struct BrowserShared {
     /// Sesja wymaga zapisu (zmiana kart/nawigacji).
     pub session_dirty: Cell<bool>,
     pub last_session_save: Cell<Option<Instant>>,
+    /// Okno prywatne (--inprivate): brak trwałego profilu, historii,
+    /// sesji i menedżera haseł.
+    pub inprivate: bool,
 }
 
 #[derive(Serialize)]
@@ -214,6 +219,12 @@ impl BrowserShared {
                 let _ = tab.webview.evaluate_script(&js);
             }
         }
+        if let Some(lid) = self.library_tab_id.get() {
+            let tabs = self.tabs.borrow();
+            if let Some(tab) = tabs.iter().find(|t| t.id == lid) {
+                let _ = tab.webview.evaluate_script(&js);
+            }
+        }
         self.maybe_save_session();
     }
 
@@ -243,6 +254,9 @@ impl BrowserShared {
 
     /// Natychmiastowy zapis sesji (np. przy zamykaniu aplikacji).
     pub fn save_session(self: &Rc<Self>) {
+        if self.inprivate {
+            return; // prywatne okno nie nadpisuje zapisanej sesji
+        }
         let tabs: Vec<crate::sessions::SessionTab> = self
             .tabs
             .borrow()
@@ -360,6 +374,9 @@ impl BrowserShared {
         username: String,
         password: String,
     ) {
+        if self.inprivate {
+            return; // w trybie prywatnym nie zapisujemy haseł
+        }
         if origin.is_empty() || username.is_empty() || password.is_empty() {
             return;
         }
@@ -394,6 +411,9 @@ impl BrowserShared {
     /// dla originu (z fallbackiem na domeny nadrzędne) i wstrzykuje
     /// dane tylko do tej konkretnej karty.
     pub fn handle_credential_lookup(self: &Rc<Self>, tab_id: u64, origin: String) {
+        if self.inprivate {
+            return;
+        }
         {
             let s = self.settings.borrow();
             if !s.autofill_logins || !s.save_passwords {
@@ -578,6 +598,11 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 let _ = std::process::Command::new(exe).spawn();
             }
         }
+        "new_window_private" => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).arg("--inprivate").spawn();
+            }
+        }
         "open_panel" => {
             let section = msg.value.unwrap_or_else(|| "videos".to_string());
             match section.as_str() {
@@ -586,6 +611,15 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 }
                 "settings" => {
                     let _ = shared.proxy.send_event(UiEvent::SettingsTab);
+                }
+                // Sekcje biblioteczne otwierają się jako pełne karty
+                // (tworzenie WebView2 w callbacku IPC się deadlockuje —
+                // delegujemy do pętli zdarzeń).
+                "history" | "bookmarks" | "passwords" | "shield" | "videos"
+                | "videos_dl" | "extensions" | "help" => {
+                    let _ = shared
+                        .proxy
+                        .send_event(UiEvent::LibraryTab(section));
                 }
                 _ => shared.open_panel(section),
             }

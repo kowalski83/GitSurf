@@ -29,6 +29,8 @@ fn main() -> wry::Result<()> {
         .position(|a| a == "--url")
         .and_then(|i| args.get(i + 1))
         .cloned();
+    // Okno prywatne: brak trwałego profilu WebView2, historii, sesji i haseł.
+    let inprivate = args.iter().any(|a| a == "--inprivate");
 
     let event_loop = EventLoopBuilder::<UiEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -88,6 +90,7 @@ fn main() -> wry::Result<()> {
         chrome_height: Cell::new(browser::CHROME_HEIGHT + if show_bm_bar { 30 } else { 0 }),
         downloads_tab_id: Cell::new(None),
         settings_tab_id: Cell::new(None),
+        library_tab_id: Cell::new(None),
         panel_open: Cell::new(false),
         panel_section: RefCell::new("videos".to_string()),
         notice: RefCell::new(None),
@@ -97,12 +100,15 @@ fn main() -> wry::Result<()> {
         rt,
         proxy,
         window: RefCell::new(Some(window)),
-        web_context: RefCell::new(wry::WebContext::new(Some(
-            database::webview_data_dir(),
-        ))),
+        web_context: RefCell::new(wry::WebContext::new(if inprivate {
+            None // profil w pamięci — nic nie jest zapisywane na dysk
+        } else {
+            Some(database::webview_data_dir())
+        })),
         credential_prompt: RefCell::new(None),
         session_dirty: Cell::new(false),
         last_session_save: Cell::new(None),
+        inprivate,
     });
 
     // --- pasek narzędzi (góra) ---
@@ -154,8 +160,9 @@ fn main() -> wry::Result<()> {
     };
     *shared.panel.borrow_mut() = Some(panel);
 
-    // Przywróć poprzednią sesję (jeśli włączone i nie podano --url).
-    let restored = start_url.is_none()
+    // Przywróć poprzednią sesję (jeśli włączone, nie prywatne i bez --url).
+    let restored = !inprivate
+        && start_url.is_none()
         && shared.settings.borrow().restore_session
         && shared.restore_session();
     if !restored {
@@ -248,6 +255,9 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(UiEvent::SettingsTab) => {
                 shared_loop.new_settings_tab();
+            }
+            Event::UserEvent(UiEvent::LibraryTab(section)) => {
+                shared_loop.open_library(section);
             }
             Event::UserEvent(UiEvent::ToggleMenu) => {
                 shared_loop.toggle_menu_overlay();

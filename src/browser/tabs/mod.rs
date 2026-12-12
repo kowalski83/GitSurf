@@ -197,13 +197,102 @@ impl BrowserShared {
         self.push_state();
     }
 
+    /// Karta „Biblioteka” — pełnoekranowy panel z lewym sidebarem
+    /// (historia, zakładki, hasła, shield, video, rozszerzenia, pomoc).
+    /// Jedna karta jest ponownie używana — sekcja przełączana przez JS.
+    pub fn open_library(self: &Rc<Self>, section: String) {
+        // Istniejąca karta — przełącz sekcję i aktywuj.
+        if let Some(id) = self.library_tab_id.get() {
+            let exists = self.tabs.borrow().iter().any(|t| t.id == id);
+            if exists {
+                {
+                    let tabs = self.tabs.borrow();
+                    if let Some(tab) = tabs.iter().find(|t| t.id == id) {
+                        let s = serde_json::to_string(&section)
+                            .unwrap_or_else(|_| "\"videos\"".into());
+                        let _ = tab.webview.evaluate_script(&format!(
+                            "window.__gitsurfSetSection&&window.__gitsurfSetSection({s})"
+                        ));
+                    }
+                }
+                self.panel_open.set(false);
+                self.close_about();
+                if let Some(pos) = self.tabs.borrow().iter().position(|t| t.id == id) {
+                    self.active_tab.set(pos);
+                }
+                self.relayout();
+                self.push_state();
+                return;
+            }
+            self.library_tab_id.set(None);
+        }
+        // Nowa karta.
+        let id = self.alloc_id();
+        let is_first = self.tabs.borrow().is_empty();
+        let bounds = if is_first {
+            content_rect(self)
+        } else {
+            hidden_rect()
+        };
+        let init_script = format!(
+            "{}{}{}",
+            video_detector::SCAN_JS,
+            crate::passwords::DETECT_JS,
+            if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+                self.shield.inject_script()
+            } else {
+                String::new()
+            }
+        );
+        let html = include_str!("../../../assets/library.html")
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--SECTION-->", &section)
+            .replace("<!--JS-->", include_str!("../../../assets/js/panel.js"));
+        let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
+        let title = match section.as_str() {
+            "history" => "Historia",
+            "bookmarks" => "Zakładki",
+            "passwords" => "Hasła",
+            "shield" => "GitSurf Shield",
+            "videos" => "Video Detector",
+            "videos_dl" => "Pobrane filmy",
+            "extensions" => "Rozszerzenia",
+            "help" => "Pomoc",
+            _ => "Biblioteka",
+        }
+        .to_string();
+        self.tabs.borrow_mut().push(Tab {
+            id,
+            webview,
+            title,
+            url: format!("gitsurf://library/{section}"),
+            favicon: None,
+            pinned: false,
+            loading: false,
+        });
+        self.library_tab_id.set(Some(id));
+        self.panel_open.set(false);
+        self.close_about();
+        self.mark_session_dirty();
+        let len = self.tabs.borrow().len();
+        self.active_tab.set(len - 1);
+        self.relayout();
+        self.push_state();
+    }
+
     /// Przywraca poprzednią sesję z SQLite — tworzy prawdziwe instancje
     /// WebView2 dla każdej zapisanej karty (ukryte oprócz aktywnej).
     /// Zwraca true, jeśli sesja została przywrócona.
     pub fn restore_session(self: &Rc<Self>) -> bool {
-        let Some((active_pos, saved)) = crate::sessions::load(&self.db) else {
+        let Some((active_pos, mut saved)) = crate::sessions::load(&self.db) else {
             return false;
         };
+        // Wewnętrzne strony GitSurf (gitsurf://) nie są adresami http —
+        // pomijamy je przy restore (są odtwarzalne z menu).
+        saved.retain(|t| !t.url.starts_with("gitsurf://"));
+        if saved.is_empty() {
+            return false;
+        }
         if self.tabs.borrow().is_empty() == false {
             return false; // już są karty — nie nadpisuj
         }
@@ -364,6 +453,7 @@ impl BrowserShared {
                             }
                         }
                         if shared_load.settings.borrow().remember_history
+                            && !shared_load.inprivate
                             && (url.starts_with("http://") || url.starts_with("https://"))
                         {
                             crate::history::add(&shared_load.db, &url, &title, &favicon);
@@ -582,27 +672,30 @@ impl BrowserShared {
         let open = self.panel_open.get();
         if let Some(panel) = self.panel.borrow().as_ref() {
             let section = self.panel_section.borrow().clone();
+            let (win_w, win_h) = self
+                .window
+                .borrow()
+                .as_ref()
+                .map(|win| {
+                    let s = win.inner_size();
+                    (s.width, s.height)
+                })
+                .unwrap_or((1280, 800));
             let bounds = if open && section == "menu" {
-                // Menu ☰ — mały overlay pod paskiem narzędzi, nad treścią strony.
-                let top = self.chrome_height.get() as i32 + 6;
+                // Menu ☰ — overlay pod paskiem narzędzi, nad treścią strony.
+                let top = crate::browser::CHROME_HEIGHT as i32 + 6;
+                let avail = win_h.saturating_sub(top as u32 + 12);
                 Rect {
                     position: PhysicalPosition { x: 14, y: top }.into(),
                     size: PhysicalSize {
-                        width: 272,
-                        height: 292,
+                        width: 292,
+                        height: avail.min(600),
                     }
                     .into(),
                 }
             } else if open {
-                let (w, h) = self
-                    .window
-                    .borrow()
-                    .as_ref()
-                    .map(|win| {
-                        let s = win.inner_size();
-                        (s.width, s.height)
-                    })
-                    .unwrap_or((1280, 800));
+                let w = win_w;
+                let h = win_h;
                 let top = self.chrome_height.get() as i32;
                 Rect {
                     position: PhysicalPosition {
@@ -626,7 +719,7 @@ impl BrowserShared {
     pub fn toggle_panel(self: &Rc<Self>, section: Option<String>) {
         if self.about_open.get() {
             self.close_about();
-            self.layout_panel();
+            self.relayout();
             self.push_state();
             return;
         }
@@ -643,31 +736,34 @@ impl BrowserShared {
                 }
             }
         }
-        self.layout_panel();
+        // relayout (nie tylko layout_panel): karty muszą zmienić szerokość
+        // zgodnie z content_rect, inaczej zasłaniają panel w z-order.
+        self.relayout();
         self.push_state();
     }
 
     /// „O programie” — overlay tworzony leniwie (po kartach, więc jest
     /// na wierzchu w z-order i nie chowa się pod treścią strony).
     pub fn open_about(self: &Rc<Self>) {
-        if self.about_wv.borrow().is_none() {
-            let html = include_str!("../../../assets/about.html")
-                .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"));
-            let shared_ipc = self.clone();
-            let mut web_ctx = self.web_context.borrow_mut();
-            let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
-                .with_bounds(hidden_rect())
-                .with_html(html)
-                .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
-                .build_as_child(
-                    self.window
-                        .borrow()
-                        .as_ref()
-                        .expect("Okno nie jest dostępne"),
-                )
-                .expect("Nie można utworzyć okna „O programie”");
-            *self.about_wv.borrow_mut() = Some(wv);
-        }
+        // Ten sam problem z-order co menu — odtwarzaj webview przy
+        // każdym otwarciu, by overlay był na wierzchu.
+        self.about_wv.borrow_mut().take();
+        let html = include_str!("../../../assets/about.html")
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"));
+        let shared_ipc = self.clone();
+        let mut web_ctx = self.web_context.borrow_mut();
+        let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
+            .with_bounds(hidden_rect())
+            .with_html(html)
+            .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
+            .build_as_child(
+                self.window
+                    .borrow()
+                    .as_ref()
+                    .expect("Okno nie jest dostępne"),
+            )
+            .expect("Nie można utworzyć okna „O programie”");
+        *self.about_wv.borrow_mut() = Some(wv);
         self.about_open.set(true);
     }
 
@@ -685,33 +781,45 @@ impl BrowserShared {
             }
             return;
         }
-        if self.menu_wv.borrow().is_none() {
-            let html = include_str!("../../../assets/menu.html")
-                .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
-                .replace("<!--JS-->", include_str!("../../../assets/js/menu.js"));
-            let shared_ipc = self.clone();
-            let mut web_ctx = self.web_context.borrow_mut();
-            let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
-                .with_bounds(hidden_rect())
-                .with_html(html)
-                .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
-                .build_as_child(
-                    self.window
-                        .borrow()
-                        .as_ref()
-                        .expect("Okno nie jest dostępne"),
-                )
-                .expect("Nie można utworzyć menu WebView2");
-            *self.menu_wv.borrow_mut() = Some(wv);
-        }
+        // Overlay musi być NAJWYŻSZY w z-order — pozycje menu mogą
+        // tworzyć karty (np. „Nowa karta”), które przykryłyby stary
+        // menu_wv. Dlatego przy każdym otwarciu tworzony jest nowy
+        // webview (lekki, lokalny HTML).
+        self.menu_wv.borrow_mut().take();
+        let html = include_str!("../../../assets/menu.html")
+            .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--JS-->", include_str!("../../../assets/js/menu.js"));
+        let shared_ipc = self.clone();
+        let mut web_ctx = self.web_context.borrow_mut();
+        let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
+            .with_bounds(hidden_rect())
+            .with_html(html)
+            .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
+            .build_as_child(
+                self.window
+                    .borrow()
+                    .as_ref()
+                    .expect("Okno nie jest dostępne"),
+            )
+            .expect("Nie można utworzyć menu WebView2");
+        *self.menu_wv.borrow_mut() = Some(wv);
         self.menu_open.set(true);
-        let top = self.chrome_height.get() as i32 + 6;
+        // Menu zaczyna się tuż pod przyciskiem ☰ (koniec navrow),
+        // niezależnie od paska zakładek/dialogu haseł.
+        let top = crate::browser::CHROME_HEIGHT as i32 + 6;
+        let win_h = self
+            .window
+            .borrow()
+            .as_ref()
+            .map(|win| win.inner_size().height)
+            .unwrap_or(800);
+        let avail = win_h.saturating_sub(top as u32 + 12);
         if let Some(wv) = self.menu_wv.borrow().as_ref() {
             let _ = wv.set_bounds(Rect {
                 position: PhysicalPosition { x: 14, y: top }.into(),
                 size: PhysicalSize {
-                    width: 272,
-                    height: 292,
+                    width: 292,
+                    height: avail.min(600),
                 }
                 .into(),
             });
@@ -727,7 +835,7 @@ impl BrowserShared {
             self.panel_open.set(true);
             *self.panel_section.borrow_mut() = section;
         }
-        self.layout_panel();
+        self.relayout();
         self.push_state();
     }
 
