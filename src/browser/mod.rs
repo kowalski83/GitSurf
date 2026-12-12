@@ -96,6 +96,8 @@ pub struct BrowserShared {
     /// Okno prywatne (--inprivate): brak trwałego profilu, historii,
     /// sesji i menedżera haseł.
     pub inprivate: bool,
+    /// Id profilu przeglądarki (0 = Domyślny).
+    pub profile_id: u32,
 }
 
 #[derive(Serialize)]
@@ -113,6 +115,14 @@ struct StateView<'a> {
     notice: Option<String>,
     credentials: Vec<CredentialMeta>,
     credential_prompt: Option<CredentialPromptView>,
+    profiles: Vec<ProfileView>,
+}
+
+#[derive(Serialize)]
+struct ProfileView {
+    id: u32,
+    name: String,
+    current: bool,
 }
 
 #[derive(Serialize)]
@@ -180,6 +190,14 @@ impl BrowserShared {
                     origin: p.origin.clone(),
                     username: p.username.clone(),
                 });
+            let profiles = crate::profiles::list()
+                .into_iter()
+                .map(|p| ProfileView {
+                    id: p.id,
+                    name: p.name,
+                    current: p.id == self.profile_id,
+                })
+                .collect();
             let state = StateView {
                 tabs: tab_views,
                 active_tab: active_id,
@@ -194,6 +212,7 @@ impl BrowserShared {
                 notice: self.notice.borrow().clone(),
                 credentials,
                 credential_prompt,
+                profiles,
             };
             let out = serde_json::to_string(&state)
                 .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[],\"videos\":[]}".to_string());
@@ -230,6 +249,9 @@ impl BrowserShared {
         }
         if let Some(cw) = self.cred_wv.borrow().as_ref() {
             let _ = cw.evaluate_script(&js);
+        }
+        if let Some(mw) = self.menu_wv.borrow().as_ref() {
+            let _ = mw.evaluate_script(&js);
         }
         self.maybe_save_session();
     }
@@ -606,6 +628,34 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
         "new_window" => {
             if let Ok(exe) = std::env::current_exe() {
                 let _ = std::process::Command::new(exe).spawn();
+            }
+        }
+        "new_window_profile" => {
+            // Otwarcie nowego okna z wybranym profilem (--profile <id>).
+            if let Some(id) = msg.value.and_then(|v| v.parse::<u32>().ok()) {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe)
+                        .arg("--profile")
+                        .arg(id.to_string())
+                        .spawn();
+                }
+            }
+        }
+        "create_profile" => {
+            if let Some(name) = msg.value {
+                let id = crate::profiles::create(&name);
+                shared.set_notice(&format!("Utworzono profil: {}", crate::profiles::name_of(id)));
+                shared.push_state();
+            }
+        }
+        "delete_profile" => {
+            if let Some(id) = msg.value.and_then(|v| v.parse::<u32>().ok()) {
+                if crate::profiles::remove(id) {
+                    shared.set_notice("Profil usunięty");
+                } else {
+                    shared.set_notice("Nie można usunąć tego profilu");
+                }
+                shared.push_state();
             }
         }
         "new_window_private" => {

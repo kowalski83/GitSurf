@@ -17,7 +17,16 @@ function noticeHtml(){return state.notice?`<div class="notice">${esc(state.notic
 function renderSettings(){
   const s=state.settings||{},sh=state.shield||{};
   const tog=(k,v)=>`<button class="toggle ${v?'on':''}" onclick="setSetting('${k}',${v?'false':'true'})"></button>`;
+  const profs=state.profiles||[];
+  const profRows=profs.map(p=>`<div class="setrow"><div><div class="lab">${esc(p.name)}${p.current?' <span style="color:var(--accent);font-size:10px">● bieżący</span>':''}</div><div class="desc">osobne karty, zakładki, historia, hasła i cookies</div></div>
+    <span style="display:flex;gap:7px"><button class="btn small" onclick="send('new_window_profile','${p.id}')">Nowe okno</button>${p.id!==0?`<button class="btn small" onclick="if(confirm('Usunąć profil „${esc(p.name).replace(/"/g,'&quot;')}” wraz z wszystkimi danymi?'))send('delete_profile','${p.id}')">Usuń</button>`:''}</span></div>`).join('');
   return `${noticeHtml()}
+  <div class="item" style="display:block">
+    <div class="lab" style="margin-bottom:8px">Profile przeglądarki</div>
+    ${profRows}
+    <div class="setrow"><div><div class="lab">Nowy profil</div><div class="desc">Osobne dane przeglądania — otwiera się w nowym oknie</div></div>
+      <button class="btn small" onclick="gitsurfPrompt('Nazwa profilu:','',v=>{if(v&&v.trim()){send('create_profile',v.trim());setTimeout(()=>send('refresh_state'),300)}})">＋ Utwórz…</button></div>
+  </div>
   <div class="item" style="display:block">
     <div class="setrow"><div><div class="lab">Motyw</div><div class="desc">Wygląd interfejsu GitSurf</div></div>
       <select onchange="setSetting('theme',this.value)"><option value="dark" ${s.theme==='dark'?'selected':''}>Ciemny</option><option value="light" ${s.theme==='light'?'selected':''}>Jasny</option><option value="system" ${s.theme==='system'?'selected':''}>Systemowy</option></select></div>

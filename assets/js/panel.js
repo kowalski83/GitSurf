@@ -218,8 +218,9 @@ function renderPasswords(){
     <div class="desc" style="padding:8px 4px">Hasła są szyfrowane Windows DPAPI i nie są nigdzie logowane. Kopiowanie do schowka jest Twoją odpowiedzialnością — wyczyść schowek po użyciu.</div>`;
 }
 function editCred(id,user){
-  const nu=prompt('Nowa nazwa użytkownika:',user);
-  if(nu&&nu.trim()&&nu.trim()!==user)send('update_credential',JSON.stringify({id:id,username:nu.trim()}));
+  gitsurfPrompt('Nowa nazwa użytkownika:',user,v=>{
+    if(v&&v.trim()&&v.trim()!==user)send('update_credential',JSON.stringify({id:id,username:v.trim()}));
+  });
 }
 let pwClearTimer=null;
 window.__gitsurfShowCredential=function(c){

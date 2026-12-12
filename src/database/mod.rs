@@ -37,9 +37,9 @@ pub struct Db {
 }
 
 impl Db {
-    pub fn open() -> Self {
-        let dir = data_dir();
-        let _ = std::fs::create_dir_all(&dir);
+    /// Otwiera bazę gitsurf.db w podanym katalogu (dla profili).
+    pub fn open_in(dir: &std::path::Path) -> Self {
+        let _ = std::fs::create_dir_all(dir);
         let path = dir.join("gitsurf.db");
         let conn = Connection::open(&path).expect("Nie można otworzyć bazy GitSurf");
         let db = Self { conn: Mutex::new(conn) };

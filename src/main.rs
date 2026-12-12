@@ -7,6 +7,7 @@ mod database;
 mod downloads;
 mod history;
 mod passwords;
+mod profiles;
 mod sessions;
 mod settings;
 mod utils;
@@ -31,12 +32,24 @@ fn main() -> wry::Result<()> {
         .cloned();
     // Okno prywatne: brak trwałego profilu WebView2, historii, sesji i haseł.
     let inprivate = args.iter().any(|a| a == "--inprivate");
+    // Profil przeglądarki: --profile <id> (0 = Domyślny).
+    let profile_id = args
+        .iter()
+        .position(|a| a == "--profile")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+    let profile_name = profiles::name_of(profile_id);
 
     let event_loop = EventLoopBuilder::<UiEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
-        .with_title("GitSurf Browser")
+        .with_title(if profile_id == 0 {
+            "GitSurf Browser".to_string()
+        } else {
+            format!("GitSurf — {profile_name}")
+        })
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
         .with_min_inner_size(LogicalSize::new(960.0, 640.0))
         .build(&event_loop)
@@ -44,7 +57,7 @@ fn main() -> wry::Result<()> {
 
     let size = window.inner_size();
 
-    let db = database::Db::open();
+    let db = database::Db::open_in(&profiles::data_dir_for(profile_id));
     let settings = settings::Settings::load(&db);
     let shield_enabled = settings.shield_enabled;
 
@@ -103,8 +116,9 @@ fn main() -> wry::Result<()> {
         web_context: RefCell::new(wry::WebContext::new(if inprivate {
             None // profil w pamięci — nic nie jest zapisywane na dysk
         } else {
-            Some(database::webview_data_dir())
+            Some(profiles::webview_dir_for(profile_id))
         })),
+        profile_id,
         credential_prompt: RefCell::new(None),
         cred_wv: RefCell::new(None),
         session_dirty: Cell::new(false),
@@ -143,6 +157,7 @@ fn main() -> wry::Result<()> {
     // --- panel boczny (wysuwany) ---
     let panel_html = include_str!("../assets/panel.html")
         .replace("<!--CSS-->", include_str!("../assets/css/app.css"))
+        .replace("<!--PROMPT-->", include_str!("../assets/js/prompt.js"))
         .replace("<!--JS-->", include_str!("../assets/js/panel.js"));
     let shared_panel = shared.clone();
     let panel = {

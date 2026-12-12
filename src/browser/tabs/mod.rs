@@ -110,7 +110,7 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// Zakładka „Pobrane pliki” — wewnętrzna strona GitSurf (nie http).
+    /// ZakĹ‚adka â€žPobrane plikiâ€ť â€” wewnÄ™trzna strona GitSurf (nie http).
     pub fn new_downloads_tab(self: &Rc<Self>) {
         let id = self.alloc_id();
         let is_first = self.tabs.borrow().is_empty();
@@ -153,7 +153,7 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// Zakładka „Ustawienia” — wewnętrzna strona GitSurf (nie http).
+    /// ZakĹ‚adka â€žUstawieniaâ€ť â€” wewnÄ™trzna strona GitSurf (nie http).
     pub fn new_settings_tab(self: &Rc<Self>) {
         let id = self.alloc_id();
         let is_first = self.tabs.borrow().is_empty();
@@ -174,6 +174,7 @@ impl BrowserShared {
         );
         let html = include_str!("../../../assets/settings.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--PROMPT-->", include_str!("../../../assets/js/prompt.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/settings.js"));
         let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
 
@@ -197,11 +198,11 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// Karta „Biblioteka” — pełnoekranowy panel z lewym sidebarem
-    /// (historia, zakładki, hasła, shield, video, rozszerzenia, pomoc).
-    /// Jedna karta jest ponownie używana — sekcja przełączana przez JS.
+    /// Karta â€žBibliotekaâ€ť â€” peĹ‚noekranowy panel z lewym sidebarem
+    /// (historia, zakĹ‚adki, hasĹ‚a, shield, video, rozszerzenia, pomoc).
+    /// Jedna karta jest ponownie uĹĽywana â€” sekcja przeĹ‚Ä…czana przez JS.
     pub fn open_library(self: &Rc<Self>, section: String) {
-        // Istniejąca karta — przełącz sekcję i aktywuj.
+        // IstniejÄ…ca karta â€” przeĹ‚Ä…cz sekcjÄ™ i aktywuj.
         if let Some(id) = self.library_tab_id.get() {
             let exists = self.tabs.borrow().iter().any(|t| t.id == id);
             if exists {
@@ -247,12 +248,13 @@ impl BrowserShared {
         let html = include_str!("../../../assets/library.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
             .replace("<!--SECTION-->", &section)
+            .replace("<!--PROMPT-->", include_str!("../../../assets/js/prompt.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/panel.js"));
         let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
         let title = match section.as_str() {
             "history" => "Historia",
-            "bookmarks" => "Zakładki",
-            "passwords" => "Hasła",
+            "bookmarks" => "ZakĹ‚adki",
+            "passwords" => "HasĹ‚a",
             "shield" => "GitSurf Shield",
             "videos" => "Video Detector",
             "videos_dl" => "Pobrane filmy",
@@ -281,21 +283,21 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// Przywraca poprzednią sesję z SQLite — tworzy prawdziwe instancje
-    /// WebView2 dla każdej zapisanej karty (ukryte oprócz aktywnej).
-    /// Zwraca true, jeśli sesja została przywrócona.
+    /// Przywraca poprzedniÄ… sesjÄ™ z SQLite â€” tworzy prawdziwe instancje
+    /// WebView2 dla kaĹĽdej zapisanej karty (ukryte oprĂłcz aktywnej).
+    /// Zwraca true, jeĹ›li sesja zostaĹ‚a przywrĂłcona.
     pub fn restore_session(self: &Rc<Self>) -> bool {
         let Some((active_pos, mut saved)) = crate::sessions::load(&self.db) else {
             return false;
         };
-        // Wewnętrzne strony GitSurf (gitsurf://) nie są adresami http —
-        // pomijamy je przy restore (są odtwarzalne z menu).
+        // WewnÄ™trzne strony GitSurf (gitsurf://) nie sÄ… adresami http â€”
+        // pomijamy je przy restore (sÄ… odtwarzalne z menu).
         saved.retain(|t| !t.url.starts_with("gitsurf://"));
         if saved.is_empty() {
             return false;
         }
         if self.tabs.borrow().is_empty() == false {
-            return false; // już są karty — nie nadpisuj
+            return false; // juĹĽ sÄ… karty â€” nie nadpisuj
         }
         let count = saved.len();
         for (i, st) in saved.iter().enumerate() {
@@ -344,8 +346,8 @@ impl BrowserShared {
         let shared_dl_start = self.clone();
         let shield = self.shield.clone();
         let tab_id = id;
-        // Wewnętrzne strony GitSurf (html=Some) mogą wołać pełne API UI;
-        // zwykłe strony — tylko video/favicon/shortcut/credential_*.
+        // WewnÄ™trzne strony GitSurf (html=Some) mogÄ… woĹ‚aÄ‡ peĹ‚ne API UI;
+        // zwykĹ‚e strony â€” tylko video/favicon/shortcut/credential_*.
         let is_internal = html.is_some();
         let mut web_ctx = self.web_context.borrow_mut();
 
@@ -399,9 +401,9 @@ impl BrowserShared {
                             }
                         }
                         _ => {
-                            // Tylko wewnętrzne strony GitSurf (pobrane pliki,
-                            // ustawienia) mogą wołać uprzywilejowane akcje.
-                            // Zwykła strona internetowa nie może np. wywołać
+                            // Tylko wewnÄ™trzne strony GitSurf (pobrane pliki,
+                            // ustawienia) mogÄ… woĹ‚aÄ‡ uprzywilejowane akcje.
+                            // ZwykĹ‚a strona internetowa nie moĹĽe np. wywoĹ‚aÄ‡
                             // reveal_credential ani clear_browsing_data.
                             if is_internal {
                                 crate::browser::handle_ui_message(&shared_ipc, msg);
@@ -466,7 +468,7 @@ impl BrowserShared {
             })
             .with_new_window_req_handler(crate::adblock::popup_handler(shield))
             .with_download_started_handler(move |url, path| {
-                // Własny menedżer pobierania (postęp/pauza/anulowanie) —
+                // WĹ‚asny menedĹĽer pobierania (postÄ™p/pauza/anulowanie) â€”
                 // odmawiamy natywnego pobierania WebView2 dla URL http(s).
                 if url.starts_with("http://") || url.starts_with("https://") {
                     let name = path
@@ -490,9 +492,9 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostępne"),
+                    .expect("Okno nie jest dostÄ™pne"),
             )
-            .expect("Nie można utworzyć karty WebView2")
+            .expect("Nie moĹĽna utworzyÄ‡ karty WebView2")
     }
 
     pub fn close_tab(self: &Rc<Self>, id: u64) {
@@ -530,20 +532,20 @@ impl BrowserShared {
         }
         let len = self.tabs.borrow().len();
         if was_active {
-            // Zamknięto aktywną — przeskocz na sąsiednią (poprzednią
-            // pozycję, przyciętą do zakresu).
+            // ZamkniÄ™to aktywnÄ… â€” przeskocz na sÄ…siedniÄ… (poprzedniÄ…
+            // pozycjÄ™, przyciÄ™tÄ… do zakresu).
             self.active_tab
                 .set(len.saturating_sub(1).min(self.active_tab.get()));
         } else if let Some(pos) = removed_pos {
-            // Zamknięto kartę PRZED aktywną — indeks aktywnej się
-            // przesuwa, inaczej wskazywałby poza zakres i żadna karta
-            // by się nie pokazała (białe tło).
+            // ZamkniÄ™to kartÄ™ PRZED aktywnÄ… â€” indeks aktywnej siÄ™
+            // przesuwa, inaczej wskazywaĹ‚by poza zakres i ĹĽadna karta
+            // by siÄ™ nie pokazaĹ‚a (biaĹ‚e tĹ‚o).
             let cur = self.active_tab.get();
             if pos < cur {
                 self.active_tab.set(cur.saturating_sub(1).min(len.saturating_sub(1)));
             }
         }
-        // Zawsze przytnij indeks do zakresu (bezpieczeństwo).
+        // Zawsze przytnij indeks do zakresu (bezpieczeĹ„stwo).
         let cur = self.active_tab.get();
         if cur >= len {
             self.active_tab.set(len.saturating_sub(1));
@@ -565,7 +567,7 @@ impl BrowserShared {
         if let Some(c) = closed {
             let label = if c.title.is_empty() { c.url.clone() } else { c.title.clone() };
             self.new_tab(Some(c.url));
-            self.set_notice(&format!("Przywrócono: {label}"));
+            self.set_notice(&format!("PrzywrĂłcono: {label}"));
         }
     }
 
@@ -658,8 +660,8 @@ impl BrowserShared {
     }
 
     pub fn layout_panel(self: &Rc<Self>) {
-        // „O programie” — osobny overlay tworzony po kartach (na wierzchu
-        // w z-order), wyśrodkowany nad treścią strony.
+        // â€žO programieâ€ť â€” osobny overlay tworzony po kartach (na wierzchu
+        // w z-order), wyĹ›rodkowany nad treĹ›ciÄ… strony.
         if let Some(wv) = self.about_wv.borrow().as_ref() {
             let bounds = if self.about_open.get() {
                 let (w, h) = self
@@ -705,7 +707,7 @@ impl BrowserShared {
                 })
                 .unwrap_or((1280, 800));
             let bounds = if open && section == "menu" {
-                // Menu ☰ — overlay pod paskiem narzędzi, nad treścią strony.
+                // Menu â° â€” overlay pod paskiem narzÄ™dzi, nad treĹ›ciÄ… strony.
                 let top = crate::browser::CHROME_HEIGHT as i32 + 6;
                 let avail = win_h.saturating_sub(top as u32 + 12);
                 Rect {
@@ -737,8 +739,8 @@ impl BrowserShared {
             };
             let _ = panel.set_bounds(bounds);
         }
-        // Powiadomienie o zapisie hasła — pływająca karta w prawym
-        // dolnym rogu treści, bez wpływu na layout stron.
+        // Powiadomienie o zapisie hasĹ‚a â€” pĹ‚ywajÄ…ca karta w prawym
+        // dolnym rogu treĹ›ci, bez wpĹ‚ywu na layout stron.
         if let Some(wv) = self.cred_wv.borrow().as_ref() {
             let bounds = if self.credential_prompt.borrow().is_some() {
                 let (w, h) = self
@@ -791,17 +793,17 @@ impl BrowserShared {
                 }
             }
         }
-        // relayout (nie tylko layout_panel): karty muszą zmienić szerokość
-        // zgodnie z content_rect, inaczej zasłaniają panel w z-order.
+        // relayout (nie tylko layout_panel): karty muszÄ… zmieniÄ‡ szerokoĹ›Ä‡
+        // zgodnie z content_rect, inaczej zasĹ‚aniajÄ… panel w z-order.
         self.relayout();
         self.push_state();
     }
 
-    /// „O programie” — overlay tworzony leniwie (po kartach, więc jest
-    /// na wierzchu w z-order i nie chowa się pod treścią strony).
+    /// â€žO programieâ€ť â€” overlay tworzony leniwie (po kartach, wiÄ™c jest
+    /// na wierzchu w z-order i nie chowa siÄ™ pod treĹ›ciÄ… strony).
     pub fn open_about(self: &Rc<Self>) {
-        // Ten sam problem z-order co menu — odtwarzaj webview przy
-        // każdym otwarciu, by overlay był na wierzchu.
+        // Ten sam problem z-order co menu â€” odtwarzaj webview przy
+        // kaĹĽdym otwarciu, by overlay byĹ‚ na wierzchu.
         self.about_wv.borrow_mut().take();
         let html = include_str!("../../../assets/about.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"));
@@ -815,9 +817,9 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostępne"),
+                    .expect("Okno nie jest dostÄ™pne"),
             )
-            .expect("Nie można utworzyć okna „O programie”");
+            .expect("Nie moĹĽna utworzyÄ‡ okna â€žO programieâ€ť");
         *self.about_wv.borrow_mut() = Some(wv);
         self.about_open.set(true);
     }
@@ -826,8 +828,8 @@ impl BrowserShared {
         self.about_open.set(false);
     }
 
-    /// Overlay powiadomienia o zapisie hasła — odtwarzany przy każdym
-    /// pokazaniu, by był najwyżej w z-order (ponad kartami).
+    /// Overlay powiadomienia o zapisie hasĹ‚a â€” odtwarzany przy kaĹĽdym
+    /// pokazaniu, by byĹ‚ najwyĹĽej w z-order (ponad kartami).
     pub fn refresh_cred_overlay(self: &Rc<Self>) {
         self.cred_wv.borrow_mut().take();
         let html = include_str!("../../../assets/credential.html")
@@ -844,15 +846,15 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostępne"),
+                    .expect("Okno nie jest dostÄ™pne"),
             )
-            .expect("Nie można utworzyć powiadomienia o haśle");
+            .expect("Nie moĹĽna utworzyÄ‡ powiadomienia o haĹ›le");
         *self.cred_wv.borrow_mut() = Some(wv);
         self.layout_panel();
     }
 
-    /// Menu ☰ — osobny overlay webview, tworzony leniwie (po kartach,
-    /// więc jest na wierzchu w z-order).
+    /// Menu â° â€” osobny overlay webview, tworzony leniwie (po kartach,
+    /// wiÄ™c jest na wierzchu w z-order).
     pub fn toggle_menu_overlay(self: &Rc<Self>) {
         if self.menu_open.get() {
             self.menu_open.set(false);
@@ -861,13 +863,14 @@ impl BrowserShared {
             }
             return;
         }
-        // Overlay musi być NAJWYŻSZY w z-order — pozycje menu mogą
-        // tworzyć karty (np. „Nowa karta”), które przykryłyby stary
-        // menu_wv. Dlatego przy każdym otwarciu tworzony jest nowy
+        // Overlay musi byÄ‡ NAJWYĹ»SZY w z-order â€” pozycje menu mogÄ…
+        // tworzyÄ‡ karty (np. â€žNowa kartaâ€ť), ktĂłre przykryĹ‚yby stary
+        // menu_wv. Dlatego przy kaĹĽdym otwarciu tworzony jest nowy
         // webview (lekki, lokalny HTML).
         self.menu_wv.borrow_mut().take();
         let html = include_str!("../../../assets/menu.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
+            .replace("<!--PROMPT-->", include_str!("../../../assets/js/prompt.js"))
             .replace("<!--JS-->", include_str!("../../../assets/js/menu.js"));
         let shared_ipc = self.clone();
         let mut web_ctx = self.web_context.borrow_mut();
@@ -879,13 +882,13 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostępne"),
+                    .expect("Okno nie jest dostÄ™pne"),
             )
-            .expect("Nie można utworzyć menu WebView2");
+            .expect("Nie moĹĽna utworzyÄ‡ menu WebView2");
         *self.menu_wv.borrow_mut() = Some(wv);
         self.menu_open.set(true);
-        // Menu zaczyna się tuż pod przyciskiem ☰ (koniec navrow),
-        // niezależnie od paska zakładek/dialogu haseł.
+        // Menu zaczyna siÄ™ tuĹĽ pod przyciskiem â° (koniec navrow),
+        // niezaleĹĽnie od paska zakĹ‚adek/dialogu haseĹ‚.
         let top = crate::browser::CHROME_HEIGHT as i32 + 6;
         let win_h = self
             .window
