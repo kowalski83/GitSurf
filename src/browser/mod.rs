@@ -1,5 +1,5 @@
 use crate::adblock::Shield;
-use crate::database::Db;
+use crate::database::{CredentialMeta, Db};
 use crate::downloads::{DownloadItem, DownloadUpdate, Manager};
 use crate::settings::Settings;
 use crate::video_detector::VideoItem;
@@ -7,9 +7,10 @@ use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopProxy;
 use tao::window::Window;
-use wry::WebView;
+use wry::{WebContext, WebView};
 
 pub mod tabs;
 
@@ -35,6 +36,22 @@ pub struct UiMessage {
     pub value: Option<String>,
     pub kind: Option<String>,
     pub url: Option<String>,
+    pub origin: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
+
+/// Oczekujące potwierdzenie zapisu hasła (hasło tylko w pamięci, nie w bazie).
+pub struct CredentialPrompt {
+    pub origin: String,
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Serialize, Clone)]
+struct CredentialPromptView {
+    origin: String,
+    username: String,
 }
 
 pub struct BrowserShared {
@@ -64,6 +81,13 @@ pub struct BrowserShared {
     pub rt: tokio::runtime::Handle,
     pub proxy: EventLoopProxy<UiEvent>,
     pub window: RefCell<Option<Window>>,
+    /// Wspólny, trwały profil WebView2 (cookies, localStorage, cache).
+    pub web_context: RefCell<WebContext>,
+    /// Oczekujące potwierdzenie zapisu hasła.
+    pub credential_prompt: RefCell<Option<CredentialPrompt>>,
+    /// Sesja wymaga zapisu (zmiana kart/nawigacji).
+    pub session_dirty: Cell<bool>,
+    pub last_session_save: Cell<Option<Instant>>,
 }
 
 #[derive(Serialize)]
@@ -79,6 +103,8 @@ struct StateView<'a> {
     panel_open: bool,
     panel_section: &'a str,
     notice: Option<String>,
+    credentials: Vec<CredentialMeta>,
+    credential_prompt: Option<CredentialPromptView>,
 }
 
 #[derive(Serialize)]
@@ -137,6 +163,15 @@ impl BrowserShared {
             crate::utils::ipc_log(&format!("[push_state] bookmarks ok n={}", bookmarks.len()));
             let shield_status = self.shield.status();
             crate::utils::ipc_log("[push_state] shield ok");
+            let credentials = self.db.credential_all_meta();
+            let credential_prompt = self
+                .credential_prompt
+                .borrow()
+                .as_ref()
+                .map(|p| CredentialPromptView {
+                    origin: p.origin.clone(),
+                    username: p.username.clone(),
+                });
             let state = StateView {
                 tabs: tab_views,
                 active_tab: active_id,
@@ -149,6 +184,8 @@ impl BrowserShared {
                 panel_open: self.panel_open.get(),
                 panel_section: &panel_section,
                 notice: self.notice.borrow().clone(),
+                credentials,
+                credential_prompt,
             };
             let out = serde_json::to_string(&state)
                 .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[],\"videos\":[]}".to_string());
@@ -177,6 +214,67 @@ impl BrowserShared {
                 let _ = tab.webview.evaluate_script(&js);
             }
         }
+        self.maybe_save_session();
+    }
+
+    /// Oznacza sesję jako zmienioną — zapis nastąpi throttlowo w push_state.
+    pub fn mark_session_dirty(&self) {
+        self.session_dirty.set(true);
+    }
+
+    /// Zapis sesji z throttle 2 s (wywoływane z push_state).
+    fn maybe_save_session(self: &Rc<Self>) {
+        if !self.session_dirty.get() {
+            return;
+        }
+        let now = Instant::now();
+        let due = self
+            .last_session_save
+            .get()
+            .map(|t| now.duration_since(t) > Duration::from_secs(2))
+            .unwrap_or(true);
+        if !due {
+            return;
+        }
+        self.last_session_save.set(Some(now));
+        self.session_dirty.set(false);
+        self.save_session();
+    }
+
+    /// Natychmiastowy zapis sesji (np. przy zamykaniu aplikacji).
+    pub fn save_session(self: &Rc<Self>) {
+        let tabs: Vec<crate::sessions::SessionTab> = self
+            .tabs
+            .borrow()
+            .iter()
+            .map(|t| crate::sessions::SessionTab {
+                url: t.url.clone(),
+                title: t.title.clone(),
+                pinned: t.pinned,
+            })
+            .collect();
+        crate::sessions::save(&self.db, &tabs, self.active_tab.get());
+    }
+
+    /// Wysokość chrome = pasek (100) + pasek zakładek (30) + dialog hasła (90).
+    pub fn update_chrome_height(self: &Rc<Self>) {
+        let mut h = crate::browser::CHROME_HEIGHT;
+        if self.settings.borrow().show_bookmark_bar {
+            h += 30;
+        }
+        if self.credential_prompt.borrow().is_some() {
+            h += 90;
+        }
+        self.chrome_height.set(h);
+        self.relayout();
+    }
+
+    /// Ustawia/usuwa prompt zapisu hasła i dopasowuje wysokość paska
+    /// narzędzi, by zmieścić dialog.
+    pub fn set_credential_prompt(self: &Rc<Self>, prompt: Option<CredentialPrompt>) {
+        *self.credential_prompt.borrow_mut() = prompt;
+        self.update_chrome_height();
+        self.push_state();
     }
 
     pub fn set_notice(self: &Rc<Self>, msg: &str) {
@@ -251,6 +349,68 @@ impl BrowserShared {
         }
         for tab in self.tabs.borrow().iter() {
             let _ = tab.webview.evaluate_script(&script);
+        }
+    }
+
+    /// Strona zgłasza wypełniony formularz logowania (przez IPC karty).
+    /// Nigdy nie logujemy hasła.
+    pub fn handle_credential_detected(
+        self: &Rc<Self>,
+        origin: String,
+        username: String,
+        password: String,
+    ) {
+        if origin.is_empty() || username.is_empty() || password.is_empty() {
+            return;
+        }
+        {
+            let s = self.settings.borrow();
+            if !s.save_passwords || !s.offer_save_password {
+                return;
+            }
+            if s.blocked_login_origins.iter().any(|o| o == &origin) {
+                return;
+            }
+        }
+        // Jeśli wpis już istnieje — po prostu zaktualizuj hasło (bez pytania).
+        if let Some((id, _)) = self.db.credential_find_exact(&origin, &username) {
+            if let Some(blob) = crate::passwords::encrypt(&password) {
+                self.db.credential_update_password(id, &blob);
+            }
+            return;
+        }
+        // Nie nadpisuj widocznego promptu innym bez akcji użytkownika.
+        if self.credential_prompt.borrow().is_some() {
+            return;
+        }
+        self.set_credential_prompt(Some(CredentialPrompt {
+            origin,
+            username,
+            password,
+        }));
+    }
+
+    /// Strona prosi o autouzupełnienie — sprawdza zapisane logowania
+    /// dla originu (z fallbackiem na domeny nadrzędne) i wstrzykuje
+    /// dane tylko do tej konkretnej karty.
+    pub fn handle_credential_lookup(self: &Rc<Self>, tab_id: u64, origin: String) {
+        {
+            let s = self.settings.borrow();
+            if !s.autofill_logins || !s.save_passwords {
+                return;
+            }
+        }
+        let Some((_, username, password)) = crate::passwords::find_for_origin(&self.db, &origin)
+        else {
+            return;
+        };
+        let tabs = self.tabs.borrow();
+        if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
+            let u = serde_json::to_string(&username).unwrap_or_else(|_| "\"\"".into());
+            let p = serde_json::to_string(&password).unwrap_or_else(|_| "\"\"".into());
+            let _ = tab.webview.evaluate_script(&format!(
+                "window.__gitsurfAutofill&&window.__gitsurfAutofill({u},{p})"
+            ));
         }
     }
 }
@@ -337,20 +497,14 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             }
         }
         "export_bookmarks" => {
-            let marks = crate::bookmarks::all(&shared.db);
+            let html = crate::bookmarks::export_html(&shared.db);
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter("JSON", &["json"])
-                .set_file_name("gitsurf-bookmarks.json")
+                .add_filter("Zakładki HTML", &["html"])
+                .set_file_name("gitsurf-bookmarks.html")
                 .save_file()
             {
-                let data: Vec<serde_json::Value> = marks
-                    .iter()
-                    .map(|b| serde_json::json!({"url": b.url, "title": b.title}))
-                    .collect();
-                if let Ok(text) = serde_json::to_string_pretty(&data) {
-                    if std::fs::write(&path, text).is_ok() {
-                        shared.set_notice(&format!("Wyeksportowano {} zakładek", marks.len()));
-                    }
+                if std::fs::write(&path, html).is_ok() {
+                    shared.set_notice("Wyeksportowano zakładki (HTML)");
                 }
             }
         }
@@ -472,8 +626,141 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             let tabs = shared.tabs.borrow();
             if let Some(tab) = tabs.get(shared.active_tab.get()) {
                 let title = if tab.title.is_empty() { &tab.url } else { &tab.title };
-                crate::bookmarks::add_with_folder(&shared.db, &tab.url, title, &folder);
+                let fav = tab.favicon.clone().unwrap_or_default();
+                crate::bookmarks::add_with_folder(&shared.db, &tab.url, title, &folder, &fav);
                 shared.set_notice("Dodano do zakładek");
+            }
+        }
+        "toggle_bookmark" => {
+            let tabs = shared.tabs.borrow();
+            if let Some(tab) = tabs.get(shared.active_tab.get()) {
+                let url = tab.url.clone();
+                let title = if tab.title.is_empty() { url.clone() } else { tab.title.clone() };
+                let fav = tab.favicon.clone().unwrap_or_default();
+                drop(tabs);
+                if shared.db.bookmark_find_id(&url).is_some() {
+                    shared.db.bookmark_remove_url(&url);
+                    shared.set_notice("Usunięto z zakładek");
+                } else {
+                    crate::bookmarks::add_with_folder(&shared.db, &url, &title, "", &fav);
+                    shared.set_notice("Dodano do zakładek");
+                }
+            }
+        }
+        "move_bookmark" => {
+            // format: "<id>,<up|down>"
+            if let Some(raw) = msg.value {
+                let mut it = raw.split(',');
+                if let (Some(a), Some(d)) = (it.next(), it.next()) {
+                    if let Ok(id) = a.parse::<i64>() {
+                        let dir = if d == "up" { -1 } else { 1 };
+                        crate::bookmarks::move_by(&shared.db, id, dir);
+                        shared.push_state();
+                    }
+                }
+            }
+        }
+        "credential_save" => {
+            let prompt = shared.credential_prompt.borrow_mut().take();
+            if let Some(p) = prompt {
+                if crate::passwords::save(&shared.db, &p.origin, &p.username, &p.password) {
+                    shared.set_notice(&format!("Zapisano hasło dla {}", p.origin));
+                } else {
+                    shared.set_notice("Błąd szyfrowania hasła (DPAPI)");
+                }
+            }
+            shared.set_credential_prompt(None);
+        }
+        "credential_never" => {
+            let prompt = shared.credential_prompt.borrow_mut().take();
+            if let Some(p) = prompt {
+                let mut s = shared.settings.borrow_mut();
+                if !s.blocked_login_origins.iter().any(|o| o == &p.origin) {
+                    s.blocked_login_origins.push(p.origin.clone());
+                }
+                s.save(&shared.db);
+                drop(s);
+                shared.set_notice(&format!("Nie będziemy pytać o hasło dla {}", p.origin));
+            }
+            shared.set_credential_prompt(None);
+        }
+        "credential_dismiss" => {
+            shared.set_credential_prompt(None);
+        }
+        "delete_credential" => {
+            if let Some(id) = msg.value.and_then(|v| v.parse::<i64>().ok()) {
+                shared.db.credential_delete(id);
+                shared.push_state();
+            }
+        }
+        "update_credential" => {
+            if let Some(raw) = msg.value {
+                if let Ok(kv) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    let id = kv.get("id").and_then(|v| v.as_i64());
+                    let username = kv.get("username").and_then(|v| v.as_str()).unwrap_or("");
+                    if let Some(id) = id {
+                        if !username.is_empty() {
+                            shared.db.credential_update_username(id, username);
+                            shared.push_state();
+                        }
+                    }
+                }
+            }
+        }
+        "reveal_credential" => {
+            if let Some(id) = msg.value.and_then(|v| v.parse::<i64>().ok()) {
+                // Odszyfruj i przekaż WYŁĄCZNIE do panelu haseł przez evaluate_script —
+                // hasło nie trafia do stanu JSON ani logów.
+                let found = shared
+                    .db
+                    .credential_all_with_blob()
+                    .into_iter()
+                    .find(|(cid, _, _, _, _)| *cid == id);
+                if let Some((cid, origin, username, blob, created)) = found {
+                    if let Some(password) = crate::passwords::decrypt(&blob) {
+                        let payload = serde_json::json!({
+                            "id": cid, "origin": origin, "username": username,
+                            "password": password, "created_at": created,
+                        });
+                        let js = format!(
+                            "window.__gitsurfShowCredential&&window.__gitsurfShowCredential({})",
+                            serde_json::to_string(&payload).unwrap_or_else(|_| "null".into())
+                        );
+                        if let Some(panel) = shared.panel.borrow().as_ref() {
+                            let _ = panel.evaluate_script(&js);
+                        }
+                    } else {
+                        shared.set_notice("Nie można odszyfrować hasła (DPAPI)");
+                    }
+                }
+            }
+        }
+        "export_passwords" => {
+            let items = shared.db.credential_all_with_blob();
+            if items.is_empty() {
+                shared.set_notice("Brak zapisanych haseł");
+            } else if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Hasła GitSurf (JSON — wrażliwe!)", &["json"])
+                .set_file_name("gitsurf-passwords.json")
+                .save_file()
+            {
+                let mut out = Vec::new();
+                for (_, origin, username, blob, created) in &items {
+                    if let Some(password) = crate::passwords::decrypt(blob) {
+                        out.push(serde_json::json!({
+                            "origin": origin, "username": username,
+                            "password": password, "created_at": created,
+                        }));
+                    }
+                }
+                match serde_json::to_string_pretty(&out) {
+                    Ok(text) => {
+                        if std::fs::write(&path, text).is_ok() {
+                            shared.set_notice(&format!("Wyeksportowano {} haseł — plik zawiera hasła w postaci jawnej!", out.len()));
+                        }
+                    }
+                    Err(e) => shared.set_notice(&format!("Błąd eksportu: {e}")),
+                }
             }
         }
         "update_bookmark" => {
@@ -657,9 +944,37 @@ fn apply_setting(shared: &Rc<BrowserShared>, key: &str, value: &str) {
             shared.settings.borrow_mut().auto_open_download =
                 value == "true" || value == "1";
         }
+        "remember_history" => {
+            shared.settings.borrow_mut().remember_history = value == "true" || value == "1";
+        }
+        "save_passwords" => {
+            shared.settings.borrow_mut().save_passwords = value == "true" || value == "1";
+        }
+        "offer_save_password" => {
+            shared.settings.borrow_mut().offer_save_password = value == "true" || value == "1";
+        }
+        "autofill_logins" => {
+            shared.settings.borrow_mut().autofill_logins = value == "true" || value == "1";
+        }
+        "persist_logins" => {
+            shared.settings.borrow_mut().persist_logins = value == "true" || value == "1";
+        }
+        "restore_session" => {
+            shared.settings.borrow_mut().restore_session = value == "true" || value == "1";
+        }
+        "ask_before_closing_tabs" => {
+            shared.settings.borrow_mut().ask_before_closing_tabs = value == "true" || value == "1";
+        }
+        "clear_data_on_exit" => {
+            shared.settings.borrow_mut().clear_data_on_exit = value == "true" || value == "1";
+        }
+        "show_bookmark_bar" => {
+            shared.settings.borrow_mut().show_bookmark_bar = value == "true" || value == "1";
+        }
         _ => return,
     }
     shared.settings.borrow().save(&shared.db);
+    shared.update_chrome_height();
     shared.push_state();
 }
 

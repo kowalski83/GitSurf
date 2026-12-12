@@ -51,6 +51,17 @@ function renderSettings(){
       <span style="display:flex;gap:7px"><button class="btn small" onclick="send('export_settings')">Eksport…</button><button class="btn small" onclick="send('import_settings')">Import…</button></span></div>
     <div class="setrow"><div><div class="lab">Prywatność — dane WebView2</div><div class="desc">Czyści cookies, pamięć podręczną, dane formularzy i inne dane przeglądania (WebView2 ClearBrowsingDataAll)</div></div>
       <button class="btn small" onclick="if(confirm('Wyczyścić cookies i pamięć podręczną wszystkich kart?'))send('clear_browsing_data')">Wyczyść dane…</button></div>
+    <div class="setrow" style="display:block;margin-top:10px"><div class="lab" style="margin-bottom:6px">Prywatność i dane</div>
+      <div class="setrow"><div><div class="lab">Zapamiętuj historię</div><div class="desc">Automatyczny zapis odwiedzanych stron</div></div>${tog('remember_history',s.remember_history)}</div>
+      <div class="setrow"><div><div class="lab">Zapamiętuj hasła</div><div class="desc">Zezwalaj na zapis logowań (DPAPI)</div></div>${tog('save_passwords',s.save_passwords)}</div>
+      <div class="setrow"><div><div class="lab">Proponuj zapisywanie haseł</div><div class="desc">Pytaj przed zapisaniem nowego hasła</div></div>${tog('offer_save_password',s.offer_save_password)}</div>
+      <div class="setrow"><div><div class="lab">Automatycznie uzupełniaj logowania</div><div class="desc">Wypełniaj zapisane formularze na znanych stronach</div></div>${tog('autofill_logins',s.autofill_logins)}</div>
+      <div class="setrow"><div><div class="lab">Zachowuj zalogowania na stronach</div><div class="desc">Trwały profil WebView2 (cookies, localStorage)</div></div>${tog('persist_logins',s.persist_logins)}</div>
+      <div class="setrow"><div><div class="lab">Przywracaj poprzednią sesję</div><div class="desc">Odtwarzaj otwarte karty po uruchomieniu</div></div>${tog('restore_session',s.restore_session)}</div>
+      <div class="setrow"><div><div class="lab">Pytaj przed zamknięciem wielu kart</div><div class="desc">Potwierdzenie przy >1 otwartej karcie</div></div>${tog('ask_before_closing_tabs',s.ask_before_closing_tabs)}</div>
+      <div class="setrow"><div><div class="lab">Pasek zakładek</div><div class="desc">Pokaż pasek zakładek pod paskiem adresu</div></div>${tog('show_bookmark_bar',s.show_bookmark_bar)}</div>
+      <div class="setrow"><div><div class="lab">Czyść dane przy zamykaniu</div><div class="desc">Usuwa cookies i pamięć podręczną WebView2 przy wyjściu</div></div>${tog('clear_data_on_exit',s.clear_data_on_exit)}</div>
+    </div>
   </div>`;
 }
 

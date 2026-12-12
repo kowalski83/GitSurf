@@ -1,4 +1,4 @@
-let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null};
+let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null,credentials:[],credential_prompt:null};
 const $=id=>document.getElementById(id);
 
 function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
@@ -55,9 +55,53 @@ function renderTabs(){
     document.querySelector('.lock').title=secure?'Połączenie HTTPS':'Brak HTTPS';
   }
   $('shieldBtn').classList.toggle('on',!!(state.shield&&state.shield.enabled));
+  renderStar();
+  renderBmBar();
+  renderCredPrompt();
   if(state.settings&&state.settings.accent){
     document.documentElement.style.setProperty('--accent',state.settings.accent);
   }
+}
+
+function renderStar(){
+  const btn=$('starBtn');if(!btn)return;
+  const act=state.tabs.find(t=>t.id===state.active_tab);
+  const saved=act&&state.bookmarks.some(b=>b.url===act.url);
+  btn.classList.toggle('on',!!saved);
+  btn.title=saved?'Usuń z zakładek':'Dodaj do zakładek';
+}
+
+function renderBmBar(){
+  const el=$('bmbar');if(!el)return;
+  const show=state.settings&&state.settings.show_bookmark_bar!==false;
+  if(!show){el.style.display='none';el.innerHTML='';return}
+  el.style.display='';
+  const marks=(state.bookmarks||[]).slice(0,14);
+  el.innerHTML=marks.map(b=>{
+    const fav=b.favicon?`<img src="${esc(b.favicon)}" onerror="this.remove()">`:'<span class="bm-dot">★</span>';
+    return `<div class="bm" data-url="${esc(b.url)}" title="${esc(b.url)}">${fav}<span>${esc(b.title||b.url)}</span><span class="bm-x" data-del="${b.id}" title="Usuń">×</span></div>`;
+  }).join('');
+  el.querySelectorAll('.bm').forEach(d=>{
+    d.addEventListener('click',e=>{
+      if(e.target.dataset.del){e.stopPropagation();send('remove_bookmark',e.target.dataset.del);return}
+      send('navigate',d.dataset.url);
+    });
+  });
+}
+
+function renderCredPrompt(){
+  const el=$('credprompt');if(!el)return;
+  const p=state.credential_prompt;
+  if(!p){el.style.display='none';el.innerHTML='';return}
+  el.style.display='';
+  el.innerHTML=`<div class="cp-card">
+    <div class="cp-title">Zapisać hasło?</div>
+    <div class="cp-sub">${esc(p.origin)} · użytkownik: ${esc(p.username)}</div>
+    <div class="cp-btns">
+      <button class="btn primary small" onclick="send('credential_save')">Zapisz</button>
+      <button class="btn small" onclick="send('credential_never')">Nigdy dla tej strony</button>
+      <button class="btn small" onclick="send('credential_dismiss')">Nie teraz</button>
+    </div></div>`;
 }
 
 function applyTheme(){

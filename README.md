@@ -31,20 +31,23 @@ Gotowy skrypt Inno Setup 6: `installer.iss` (sprawdza WebView2 Runtime, skróty 
 cargo build --release
 # 2. skompiluj instalator (wymaga Inno Setup 6)
 iscc installer.iss
-# wynik: installer\GitSurf-Setup-0.3.0.exe
+# wynik: installer\GitSurf-Setup-0.4.0.exe
 ```
 
 ## Co jest zaimplementowane
 - **Karty** — wiele WebView2, dodawanie/zamykanie/przełączanie/przypinanie, zmiana kolejności (przeciągnij), tytuły, favikony, wskaźnik ładowania, Ctrl+T/W/L/R/N, **Ctrl+Shift+T** (przywróć), **Ctrl+Tab / Ctrl+Shift+Tab** (następna/poprzednia) — skróty działają zarówno w pasku narzędzi, jak i na stronach.
 - **Nawigacja** — wstecz/dalej/odśwież, strona główna (konfigurowalna), wskaźnik HTTPS, kopiowanie adresu, wyszukiwarki Google/Bing/DuckDuckGo.
 - **Nowe okno** — osobny proces `gitsurf.exe`.
-- **Menu ☰** — Nowa karta, Nowe okno, Pobrane pliki, Pobrane filmy, Video Detector, Historia, Zakładki, GitSurf Shield, Rozszerzenia, Ustawienia, O programie.
+- **Menu ☰** — Nowa karta, Nowe okno, Pobrane pliki, Pobrane filmy, Video Detector, Historia, Zakładki, Hasła, GitSurf Shield, Rozszerzenia, Ustawienia, O programie.
 - **Download Manager** — własny downloader (reqwest+tokio): nazwa, rozmiar, typ, pasek postępu, prędkość, pauza/wznowienie (HTTP Range), anulowanie, ponawianie, wybór folderu, otwieranie pliku/folderu, opcja auto-otwierania po pobraniu. Pliki lądują w `%USERPROFILE%\Downloads\GitSurf`.
 - **Pobrane filmy** — filtr pobrań po rozszerzeniach wideo (MP4/WebM/MKV/AVI/MOV/HLS/DASH).
 - **Video Detector** — skanowanie DOM i `performance` resources: MP4, WebM, HLS (.m3u8), DASH (.mpd); jakość HLS/DASH pobierana z playlist; przycisk pobierania dla plików bezpośrednich.
-- **Historia** — SQLite (`%APPDATA%\GitSurf\gitsurf.db`), wyszukiwanie, usuwanie wpisów, filtrowanie po dacie (dzisiaj/tydzień/miesiąc), czyszczenie.
-- **Zakładki** — dodawanie z folderem, edycja tytułu i folderu, grupowanie po folderach, usuwanie, import (Netscape HTML / JSON) i eksport.
-- **Ustawienia** — motyw ciemny/jasny/systemowy, wyszukiwarka, strona główna, kolor akcentu, folder pobierania, auto-otwieranie pobrań, uruchamianie z systemem (rejestr Run), czyszczenie historii przy zamknięciu, **eksport/import ustawień (JSON)**.
+- **Historia** — SQLite (`%APPDATA%\GitSurf\gitsurf.db`): URL, tytuł, data/godzina, favicon; deduplikacja kolejnych wpisów; wyszukiwanie, filtrowanie po dacie (dzisiaj/tydzień/miesiąc), usuwanie wpisów, czyszczenie. Zapisywana przy każdym załadowaniu strony (wyłączane w Ustawieniach).
+- **Zakładki** — gwiazdka ★ w pasku adresu (dodaj/usuń, stan zapisu), pasek zakładek pod adresem (włączany w Ustawieniach), panel z favicon/datą dodania/folderem, wyszukiwanie, edycja tytułu i folderu, grupowanie, zmiana kolejności (↑↓), usuwanie, import (Netscape HTML / JSON) i **eksport HTML**.
+- **Sesja** — automatyczny zapis otwartych kart (URL, tytuł, przypięcie, kolejność, aktywna) do SQLite `browser_sessions`/`session_tabs` — throttlowany co ~2 s i przy każdej zmianie, oraz natychmiast przy zamykaniu. Przy starcie odtwarza wszystkie karty jako prawdziwe WebView2 (ustawienie „Przywracaj poprzednią sesję”). Opcja pytania przed zamknięciem wielu kart.
+- **Trwały profil WebView2** — wspólny `WebContext` z jawnym User Data Folder (`%LOCALAPPDATA%\GitSurf\EBWebView`) dla wszystkich webviewów: cookies, localStorage i zalogowania przetrzymują restart (o ile witryna sama nie unieważnia sesji).
+- **Menadżer haseł** — wykrywanie formularzy logowania wstrzykniętym skryptem, propozycja zapisu (Zapisz / Nigdy dla tej strony / Nie teraz), hasła szyfrowane **Windows DPAPI** (CryptProtectData) — w SQLite tylko blob, nigdy plaintext; panel Hasła z wyszukiwaniem, edycją loginu, usuwaniem, pokazywaniem/ kopiowaniem hasła (odszyfrowanie tylko do panelu, auto-czyszczenie po 30 s) i eksportem z ostrzeżeniem. Autouzupełnianie po domenie z fallbackiem na domeny nadrzędne; hasła nie trafiają do logów ani stanu JSON. Zwykłe strony nie mogą wołać uprzywilejowanych akcji IPC (whitelist).
+- **Ustawienia** — motyw ciemny/jasny/systemowy, wyszukiwarka, strona główna, kolor akcentu, folder pobierania, auto-otwieranie pobrań, uruchamianie z systemem (rejestr Run), czyszczenie historii przy zamknięciu, **eksport/import ustawień (JSON)**, sekcja Prywatność i dane (historia, hasła, autouzupełnianie, sesja, pasek zakładek, czyszczenie przy zamykaniu).
 - **GitSurf Shield** — blokada popupów (licznik zablokowanych), filtry kosmetyczne EasyList/EasyPrivacy/AdGuard Base/AdGuard Tracking Protection z cache i ręczną aktualizacją, własne reguły CSS zapisywane w SQLite z możliwością usuwania, dedykowany panel z statystykami.
 - **Prywatność** — czyszczenie cookies, pamięci podręcznej i danych przeglądania WebView2 (`ClearBrowsingDataAll`) dla wszystkich kart z poziomu Ustawień.
 
@@ -53,6 +56,8 @@ iscc installer.iss
 - **Rozszerzenia Chrome/Edge** — WebView2 ich nie obsługuje (panel Rozszerzenia informuje o tym).
 - **Pobieranie HLS/DASH** — wymaga ffmpeg; przycisk jest celowo wyłączony dla strumieni.
 - **Pauza pobierania** — serwer musi obsługiwać HTTP Range; w przeciwnym razie wznowienie zaczyna od nowa.
+- **Autouzupełnianie haseł** — przy wielu kontach na jednej domenie wypełniane jest ostatnio używane; wybór konta odbywa się w panelu Hasła. Logowania nie są gwarantowane na stronach unieważniających sesję (np. część banków).
+- **Eksport haseł** — plik JSON zawiera hasła w postaci jawnej (za potwierdzeniem); trzymaj go bezpiecznie.
 - **Czyszczenie danych** — dostępne przez `WebView::clear_all_browsing_data()` (WebView2 `ClearBrowsingDataAll`); czyści cookies, cache, dane formularzy itp. dla wszystkich webviewów.
 - **Przechwytywanie pobierań ze stron** — WebView2 nie udostępnia zdarzenia download przez wry; pobrania obsługuje menedżer GitSurf.
 
@@ -66,6 +71,8 @@ src/
   video_detector/    — skrypt skanujący + jakość HLS/DASH
   adblock/           — GitSurf Shield
   history/ bookmarks/ settings/ database/ utils/
+  passwords/         — DPAPI, wykrywanie logowania, autouzupełnianie
+  sessions/          — zapis/odczyt sesji kart
 assets/
   index.html  panel.html  menu.html  downloads.html  settings.html  about.html
   css/app.css  js/chrome.js  js/panel.js  js/menu.js  js/downloads.js  js/settings.js  logo.svg

@@ -6,6 +6,8 @@ mod browser;
 mod database;
 mod downloads;
 mod history;
+mod passwords;
+mod sessions;
 mod settings;
 mod utils;
 mod video_detector;
@@ -66,6 +68,7 @@ fn main() -> wry::Result<()> {
     let mgr = Arc::new(downloads::Manager::new());
     let rt = mgr.runtime.handle().clone();
     let http = mgr.client.clone();
+    let show_bm_bar = settings.show_bookmark_bar;
 
     let shared = Rc::new(BrowserShared {
         db,
@@ -82,7 +85,7 @@ fn main() -> wry::Result<()> {
         menu_open: Cell::new(false),
         about_wv: RefCell::new(None),
         about_open: Cell::new(false),
-        chrome_height: Cell::new(browser::CHROME_HEIGHT),
+        chrome_height: Cell::new(browser::CHROME_HEIGHT + if show_bm_bar { 30 } else { 0 }),
         downloads_tab_id: Cell::new(None),
         settings_tab_id: Cell::new(None),
         panel_open: Cell::new(false),
@@ -94,6 +97,12 @@ fn main() -> wry::Result<()> {
         rt,
         proxy,
         window: RefCell::new(Some(window)),
+        web_context: RefCell::new(wry::WebContext::new(Some(
+            database::webview_data_dir(),
+        ))),
+        credential_prompt: RefCell::new(None),
+        session_dirty: Cell::new(false),
+        last_session_save: Cell::new(None),
     });
 
     // --- pasek narzędzi (góra) ---
@@ -101,7 +110,9 @@ fn main() -> wry::Result<()> {
         .replace("<!--CSS-->", include_str!("../assets/css/app.css"))
         .replace("<!--JS-->", include_str!("../assets/js/chrome.js"));
     let shared_chrome = shared.clone();
-    let chrome = WebViewBuilder::new()
+    let chrome = {
+        let mut web_ctx = shared.web_context.borrow_mut();
+        WebViewBuilder::new_with_web_context(&mut web_ctx)
         .with_bounds(wry::Rect {
             position: tao::dpi::PhysicalPosition { x: 0, y: 0 }.into(),
             size: tao::dpi::PhysicalSize {
@@ -118,7 +129,8 @@ fn main() -> wry::Result<()> {
                 .borrow()
                 .as_ref()
                 .expect("Okno nie jest dostępne"),
-        )?;
+        )?
+    };
     *shared.chrome.borrow_mut() = Some(chrome);
 
     // --- panel boczny (wysuwany) ---
@@ -126,7 +138,9 @@ fn main() -> wry::Result<()> {
         .replace("<!--CSS-->", include_str!("../assets/css/app.css"))
         .replace("<!--JS-->", include_str!("../assets/js/panel.js"));
     let shared_panel = shared.clone();
-    let panel = WebViewBuilder::new()
+    let panel = {
+        let mut web_ctx = shared.web_context.borrow_mut();
+        WebViewBuilder::new_with_web_context(&mut web_ctx)
         .with_bounds(browser::tabs::hidden_rect())
         .with_html(panel_html)
         .with_ipc_handler(browser::ui_ipc_handler(shared_panel))
@@ -136,11 +150,18 @@ fn main() -> wry::Result<()> {
                 .borrow()
                 .as_ref()
                 .expect("Okno nie jest dostępne"),
-        )?;
+        )?
+    };
     *shared.panel.borrow_mut() = Some(panel);
 
-    shared.new_tab(start_url);
-    crate::utils::ipc_log("[main] after new_tab");
+    // Przywróć poprzednią sesję (jeśli włączone i nie podano --url).
+    let restored = start_url.is_none()
+        && shared.settings.borrow().restore_session
+        && shared.restore_session();
+    if !restored {
+        shared.new_tab(start_url);
+    }
+    crate::utils::ipc_log("[main] after new_tab/restore_session");
     shared.push_state();
 
     // Pierwsze uruchomienie bez cache filtrów — pobierz Shield w tle.
@@ -238,7 +259,32 @@ fn main() -> wry::Result<()> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                if shared_loop.settings.borrow().clear_history_on_exit {
+                // Zapisz sesję PRZED pytaniem/zamknięciem — awaria nie
+                // może spowodować utraty kart.
+                shared_loop.save_session();
+                let (ask, clear_data, clear_history) = {
+                    let s = shared_loop.settings.borrow();
+                    (
+                        s.ask_before_closing_tabs,
+                        s.clear_data_on_exit,
+                        s.clear_history_on_exit,
+                    )
+                };
+                if ask && shared_loop.tabs.borrow().len() > 1 {
+                    let result = rfd::MessageDialog::new()
+                        .set_title("GitSurf Browser")
+                        .set_description("Zamknąć przeglądarkę i wszystkie otwarte karty?")
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show();
+                    if result != rfd::MessageDialogResult::Yes {
+                        *control_flow = ControlFlow::Wait;
+                        return;
+                    }
+                }
+                if clear_data {
+                    shared_loop.clear_browsing_data();
+                }
+                if clear_history {
                     history::clear(&shared_loop.db);
                 }
                 *control_flow = ControlFlow::Exit;

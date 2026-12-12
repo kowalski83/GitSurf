@@ -76,8 +76,9 @@ impl BrowserShared {
         };
 
         let init_script = format!(
-            "{}{}",
+            "{}{}{}",
             video_detector::SCAN_JS,
+            crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
             } else {
@@ -102,6 +103,7 @@ impl BrowserShared {
             pinned: false,
             loading: true,
         });
+        self.mark_session_dirty();
         let len = self.tabs.borrow().len();
         self.active_tab.set(len - 1);
         self.relayout();
@@ -118,8 +120,9 @@ impl BrowserShared {
             hidden_rect()
         };
         let init_script = format!(
-            "{}{}",
+            "{}{}{}",
             video_detector::SCAN_JS,
+            crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
             } else {
@@ -143,6 +146,7 @@ impl BrowserShared {
         self.downloads_tab_id.set(Some(id));
         self.panel_open.set(false);
         self.layout_panel();
+        self.mark_session_dirty();
         let len = self.tabs.borrow().len();
         self.active_tab.set(len - 1);
         self.relayout();
@@ -159,8 +163,9 @@ impl BrowserShared {
             hidden_rect()
         };
         let init_script = format!(
-            "{}{}",
+            "{}{}{}",
             video_detector::SCAN_JS,
+            crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
             } else {
@@ -185,10 +190,54 @@ impl BrowserShared {
         self.panel_open.set(false);
         self.close_about();
         self.layout_panel();
+        self.mark_session_dirty();
         let len = self.tabs.borrow().len();
         self.active_tab.set(len - 1);
         self.relayout();
         self.push_state();
+    }
+
+    /// Przywraca poprzednią sesję z SQLite — tworzy prawdziwe instancje
+    /// WebView2 dla każdej zapisanej karty (ukryte oprócz aktywnej).
+    /// Zwraca true, jeśli sesja została przywrócona.
+    pub fn restore_session(self: &Rc<Self>) -> bool {
+        let Some((active_pos, saved)) = crate::sessions::load(&self.db) else {
+            return false;
+        };
+        if self.tabs.borrow().is_empty() == false {
+            return false; // już są karty — nie nadpisuj
+        }
+        let count = saved.len();
+        for (i, st) in saved.iter().enumerate() {
+            let id = self.alloc_id();
+            let bounds = if i == active_pos { content_rect(self) } else { hidden_rect() };
+            let init_script = format!(
+                "{}{}{}",
+                video_detector::SCAN_JS,
+                crate::passwords::DETECT_JS,
+                if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.shield.inject_script()
+                } else {
+                    String::new()
+                }
+            );
+            let url = normalize_tab_url(&st.url, &self.settings.borrow());
+            let webview = self.create_tab_webview(id, bounds, init_script, Some(url.clone()), None);
+            self.tabs.borrow_mut().push(Tab {
+                id,
+                webview,
+                title: st.title.clone(),
+                url,
+                favicon: None,
+                pinned: st.pinned,
+                loading: true,
+            });
+        }
+        self.active_tab.set(active_pos.min(count.saturating_sub(1)));
+        self.last_session_save.set(Some(std::time::Instant::now()));
+        self.relayout();
+        self.push_state();
+        true
     }
 
     fn create_tab_webview(
@@ -205,8 +254,12 @@ impl BrowserShared {
         let shared_dl_start = self.clone();
         let shield = self.shield.clone();
         let tab_id = id;
+        // Wewnętrzne strony GitSurf (html=Some) mogą wołać pełne API UI;
+        // zwykłe strony — tylko video/favicon/shortcut/credential_*.
+        let is_internal = html.is_some();
+        let mut web_ctx = self.web_context.borrow_mut();
 
-        let mut builder = WebViewBuilder::new()
+        let mut builder = WebViewBuilder::new_with_web_context(&mut web_ctx)
             .with_bounds(bounds)
             .with_initialization_script(init_script)
             .with_ipc_handler(move |request| {
@@ -243,10 +296,26 @@ impl BrowserShared {
                                 shared_ipc.handle_shortcut(&key);
                             }
                         }
+                        "credential_detected" => {
+                            if let (Some(o), Some(u), Some(p)) =
+                                (msg.origin, msg.username, msg.password)
+                            {
+                                shared_ipc.handle_credential_detected(o, u, p);
+                            }
+                        }
+                        "credential_lookup" => {
+                            if let Some(o) = msg.origin {
+                                shared_ipc.handle_credential_lookup(tab_id, o);
+                            }
+                        }
                         _ => {
-                            // Akcje panelu (pauza/anuluj pobierania, ustawienia…)
-                            // z wewnętrznych zakładek GitSurf.
-                            crate::browser::handle_ui_message(&shared_ipc, msg);
+                            // Tylko wewnętrzne strony GitSurf (pobrane pliki,
+                            // ustawienia) mogą wołać uprzywilejowane akcje.
+                            // Zwykła strona internetowa nie może np. wywołać
+                            // reveal_credential ani clear_browsing_data.
+                            if is_internal {
+                                crate::browser::handle_ui_message(&shared_ipc, msg);
+                            }
                         }
                     }
                 }
@@ -276,23 +345,30 @@ impl BrowserShared {
                         shared_load.push_state();
                     }
                     wry::PageLoadEvent::Finished => {
-                        let title = shared_load
+                        let (title, favicon) = shared_load
                             .tabs
                             .borrow()
                             .iter()
                             .find(|t| t.id == tab_id)
-                            .map(|t| t.title.clone())
+                            .map(|t| (t.title.clone(), t.favicon.clone().unwrap_or_default()))
                             .unwrap_or_default();
-                        if let Some(tab) = shared_load
-                            .tabs
-                            .borrow_mut()
-                            .iter_mut()
-                            .find(|t| t.id == tab_id)
                         {
-                            tab.url = url.clone();
-                            tab.loading = false;
+                            if let Some(tab) = shared_load
+                                .tabs
+                                .borrow_mut()
+                                .iter_mut()
+                                .find(|t| t.id == tab_id)
+                            {
+                                tab.url = url.clone();
+                                tab.loading = false;
+                            }
                         }
-                        crate::history::add(&shared_load.db, &url, &title);
+                        if shared_load.settings.borrow().remember_history
+                            && (url.starts_with("http://") || url.starts_with("https://"))
+                        {
+                            crate::history::add(&shared_load.db, &url, &title, &favicon);
+                        }
+                        shared_load.mark_session_dirty();
                         shared_load.push_state();
                     }
                 }
@@ -359,6 +435,7 @@ impl BrowserShared {
             let len = self.tabs.borrow().len();
             self.active_tab.set(len.saturating_sub(1).min(self.active_tab.get()));
         }
+        self.mark_session_dirty();
         self.relayout();
         self.push_state();
     }
@@ -382,6 +459,7 @@ impl BrowserShared {
     pub fn switch_tab(self: &Rc<Self>, id: u64) {
         if let Some(pos) = self.tabs.borrow().iter().position(|t| t.id == id) {
             self.active_tab.set(pos);
+            self.mark_session_dirty();
             self.relayout();
             self.push_state();
         }
@@ -399,6 +477,7 @@ impl BrowserShared {
             (cur + len - 1) % len
         };
         self.active_tab.set(next);
+        self.mark_session_dirty();
         self.relayout();
         self.push_state();
     }
@@ -423,6 +502,7 @@ impl BrowserShared {
                 self.active_tab.set(pos);
             }
         }
+        self.mark_session_dirty();
         self.relayout();
         self.push_state();
     }
@@ -431,6 +511,7 @@ impl BrowserShared {
         if let Some(tab) = self.tabs.borrow_mut().iter_mut().find(|t| t.id == id) {
             tab.pinned = !tab.pinned;
         }
+        self.mark_session_dirty();
         self.push_state();
     }
 
@@ -573,7 +654,8 @@ impl BrowserShared {
             let html = include_str!("../../../assets/about.html")
                 .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"));
             let shared_ipc = self.clone();
-            let wv = WebViewBuilder::new()
+            let mut web_ctx = self.web_context.borrow_mut();
+            let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
                 .with_bounds(hidden_rect())
                 .with_html(html)
                 .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))
@@ -608,7 +690,8 @@ impl BrowserShared {
                 .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
                 .replace("<!--JS-->", include_str!("../../../assets/js/menu.js"));
             let shared_ipc = self.clone();
-            let wv = WebViewBuilder::new()
+            let mut web_ctx = self.web_context.borrow_mut();
+            let wv = WebViewBuilder::new_with_web_context(&mut web_ctx)
                 .with_bounds(hidden_rect())
                 .with_html(html)
                 .with_ipc_handler(crate::browser::ui_ipc_handler(shared_ipc))

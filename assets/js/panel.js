@@ -1,4 +1,4 @@
-let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null};
+let state={tabs:[],active_tab:0,downloads:[],videos:[],history:[],bookmarks:[],settings:{},shield:{},panel_open:false,panel_section:'downloads',notice:null,credentials:[],credential_prompt:null};
 let section=state.panel_section||'downloads';
 const $=id=>document.getElementById(id);
 const VIDEO_EXT=/\.(mp4|webm|mkv|avi|mov|m4v|ts|m3u8|mpd)(\?|#|$)/i;
@@ -18,13 +18,16 @@ const ICONS={
  about:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>',
  extensions:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 7l3 3-8 8H6v-3l8-8z"/></svg>',
  videos_dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3V9z"/></svg>',
- shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>'
+ shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>',
+ passwords:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'
 };
-const SECTIONS=[['videos','Video Detector'],['videos_dl','Pobrane filmy'],['history','Historia'],['bookmarks','Zakładki'],['shield','GitSurf Shield'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie']];
+const SECTIONS=[['videos','Video Detector'],['videos_dl','Pobrane filmy'],['history','Historia'],['bookmarks','Zakładki'],['passwords','Hasła'],['shield','GitSurf Shield'],['settings','Ustawienia'],['extensions','Rozszerzenia'],['about','O programie']];
 
 function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function shortUrl(u){u=String(u||'');return u.length>60?u.slice(0,57)+'…':u}
+function fmtDate(ts){if(!ts)return'';const d=new Date(ts*1000);return d.toLocaleDateString('pl-PL')+' '+d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}
+function favImg(fav,cls){return fav?`<img class="${cls||'fav'}" src="${esc(fav)}" onerror="this.remove()">`:'<span class="fav fav-ph">◉</span>'}
 function fmtSize(b){if(b==null)return'';if(b>1e9)return(b/1e9).toFixed(1)+' GB';if(b>1e6)return(b/1e6).toFixed(1)+' MB';if(b>1e3)return(b/1e3).toFixed(0)+' KB';return b+' B'}
 function fmtSpeed(b){return b?fmtSize(b)+'/s':''}
 function hostOf(u){try{return new URL(u).hostname}catch(e){return u}}
@@ -129,7 +132,9 @@ function renderHistory(){
   const cut=histRange==='today'?now-86400:histRange==='week'?now-7*86400:histRange==='month'?now-30*86400:0;
   const list=state.history.filter(h=>(!cut||h.visited_at>=cut)&&(!q||h.url.toLowerCase().includes(q)||(h.title||'').toLowerCase().includes(q)));
   const body=list.length?list.map(h=>`<div class="hist-item" onclick="send('navigate','${esc(h.url).replace(/'/g,"\\'")}')">
-      <div style="flex:1;min-width:0"><div class="h-title">${esc(h.title||h.url)}</div><div class="h-url">${esc(h.url)}</div></div>
+      ${favImg(h.favicon)}
+      <div style="flex:1;min-width:0"><div class="h-title">${esc(h.title||h.url)}</div><div class="h-url">${esc(h.url)}</div><div class="h-date">${fmtDate(h.visited_at)}</div></div>
+      <button class="btn small" onclick="event.stopPropagation();send('navigate','${esc(h.url).replace(/'/g,"\\'")}')">Otwórz</button>
       <button class="btn small" onclick="event.stopPropagation();send('delete_history','${h.id}')">Usuń</button>
     </div>`).join(''):'<div class="empty">Historia jest pusta.</div>';
   return `<div class="phead"><div><h2>Historia</h2><div class="sub">${list.length} z ${state.history.length} wpisów</div></div>
@@ -138,14 +143,17 @@ function renderHistory(){
 
 let bmEdit=null;
 let bmFolder='';
+let bmQuery='';
 function saveBookmark(b){
   send('update_bookmark',JSON.stringify({id:b.id,title:b._t!==undefined?b._t:b.title,folder:b._f!==undefined?b._f:(b.folder||'')}));
   bmEdit=null;
 }
 function renderBookmarks(){
-  const list=state.bookmarks.slice().sort((a,b)=>((a.folder||'')+'|'+(a.title||a.url)).localeCompare((b.folder||'')+'|'+(b.title||b.url)));
+  const q=bmQuery.toLowerCase();
+  const list=state.bookmarks.filter(b=>!q||(b.title||'').toLowerCase().includes(q)||b.url.toLowerCase().includes(q)||(b.folder||'').toLowerCase().includes(q))
+    .sort((a,b)=>(a.sort_order-b.sort_order)||((a.title||a.url).localeCompare(b.title||b.url)));
   let lastFolder=null,body='';
-  if(!list.length)body='<div class="empty">Brak zakładek.<br>Dodaj bieżącą stronę lub zaimportuj plik.</div>';
+  if(!list.length)body='<div class="empty">Brak zakładek.<br>Dodaj bieżącą stronę gwiazdką ★ lub zaimportuj plik.</div>';
   for(const b of list){
     const f=b.folder||'';
     if(f!==lastFolder){lastFolder=f;body+=`<div style="margin:12px 0 4px;font-size:10.5px;font-weight:800;letter-spacing:.8px;color:var(--muted);text-transform:uppercase">📁 ${esc(f||'Bez folderu')}</div>`}
@@ -157,15 +165,60 @@ function renderBookmarks(){
       </div>`;
     }else{
       body+=`<div class="hist-item" onclick="send('navigate','${esc(b.url).replace(/'/g,"\\'")}')">
-        <div style="flex:1;min-width:0"><div class="h-title">${esc(b.title||b.url)}</div><div class="h-url">${esc(b.url)}</div></div>
+        ${favImg(b.favicon)}
+        <div style="flex:1;min-width:0"><div class="h-title">${esc(b.title||b.url)}</div><div class="h-url">${esc(b.url)}</div><div class="h-date">${b.created_at?fmtDate(b.created_at):''}${f?' · 📁 '+esc(f):''}</div></div>
+        <span class="mini-btns" style="flex-direction:column;gap:2px">
+        <button class="btn small" title="W górę" onclick="event.stopPropagation();send('move_bookmark','${b.id},up')">↑</button>
+        <button class="btn small" title="W dół" onclick="event.stopPropagation();send('move_bookmark','${b.id},down')">↓</button></span>
         <button class="btn small" onclick="event.stopPropagation();bmEdit=${b.id};render()">Edytuj</button>
         <button class="btn small" onclick="event.stopPropagation();send('remove_bookmark','${b.id}')">Usuń</button>
       </div>`;
     }
   }
-  return `<div class="phead"><div><h2>Zakładki</h2><div class="sub">${list.length} zapisanych · ${new Set(list.map(b=>b.folder||'')).size} folderów</div></div>
-    <div class="pactions"><input type="text" class="set" style="width:90px" placeholder="Folder…" value="${esc(bmFolder)}" oninput="bmFolder=this.value"><button class="btn small primary" onclick="send('add_bookmark',JSON.stringify({folder:bmFolder}))">+ Bieżąca</button><button class="btn small" onclick="send('import_bookmarks')">Import…</button><button class="btn small" onclick="send('export_bookmarks')">Eksport…</button></div></div>${noticeHtml()}${body}`;
+  return `<div class="phead"><div><h2>Zakładki</h2><div class="sub">${list.length} z ${state.bookmarks.length} zapisanych</div></div>
+    <div class="pactions"><input type="text" class="set" style="width:100px" placeholder="Szukaj…" value="${esc(bmQuery)}" oninput="bmQuery=this.value;render()"><input type="text" class="set" style="width:80px" placeholder="Folder…" value="${esc(bmFolder)}" oninput="bmFolder=this.value"><button class="btn small primary" onclick="send('add_bookmark',JSON.stringify({folder:bmFolder}))">+ Bieżąca</button><button class="btn small" onclick="send('import_bookmarks')">Import…</button><button class="btn small" onclick="send('export_bookmarks')">Eksport HTML…</button></div></div>${noticeHtml()}${body}`;
 }
+
+let pwQuery='';
+let pwShown={};
+function renderPasswords(){
+  const q=pwQuery.toLowerCase();
+  const list=(state.credentials||[]).filter(c=>!q||c.origin.toLowerCase().includes(q)||c.username.toLowerCase().includes(q));
+  const body=list.length?list.map(c=>{
+    const shown=pwShown[c.id];
+    return `<div class="item">
+      <div class="r1"><span class="name" title="${esc(c.origin)}">${esc(c.origin)}</span></div>
+      <div class="r2">użytkownik: ${esc(c.username)} · zapisano: ${fmtDate(c.created_at)}</div>
+      <div class="r3" id="pw-${c.id}">${shown?`<span class="pw-val">${esc(shown)}</span>`:''}
+        <span class="mini-btns">
+          <button onclick="send('reveal_credential','${c.id}')">${shown?'Odśwież':'Pokaż hasło'}</button>
+          <button onclick="navigator.clipboard.writeText('${esc(c.username).replace(/'/g,"\\'")}')">Kopiuj login</button>
+          <button onclick="editCred(${c.id},'${esc(c.username).replace(/'/g,"\\'")}')">Edytuj</button>
+          <button onclick="send('delete_credential','${c.id}')">Usuń</button>
+        </span></div>
+    </div>`;
+  }).join(''):'<div class="empty">Brak zapisanych haseł.<br>Hasła zapisują się po Twojej zgodzie na stronach z formularzem logowania.</div>';
+  return `<div class="phead"><div><h2>Menadżer haseł</h2><div class="sub">${list.length} zapisanych logowań · szyfrowane DPAPI</div></div>
+    <div class="pactions"><input type="text" class="set" style="width:120px" placeholder="Szukaj…" value="${esc(pwQuery)}" oninput="pwQuery=this.value;render()"><button class="btn small" onclick="if(confirm('Eksport zawiera hasła w postaci JAWNEJ. Kontynuować?'))send('export_passwords')">Eksport…</button></div></div>
+    ${noticeHtml()}${body}
+    <div class="desc" style="padding:8px 4px">Hasła są szyfrowane Windows DPAPI i nie są nigdzie logowane. Kopiowanie do schowka jest Twoją odpowiedzialnością — wyczyść schowek po użyciu.</div>`;
+}
+function editCred(id,user){
+  const nu=prompt('Nowa nazwa użytkownika:',user);
+  if(nu&&nu.trim()&&nu.trim()!==user)send('update_credential',JSON.stringify({id:id,username:nu.trim()}));
+}
+let pwClearTimer=null;
+window.__gitsurfShowCredential=function(c){
+  if(!c)return;
+  pwShown[c.id]=c.password;
+  render();
+  // Schowek: kopiuj hasło i wyczyść po 30 s.
+  try{navigator.clipboard.writeText(c.password)}catch(e){}
+  const el=document.getElementById('pw-'+c.id);
+  if(el){const b=el.querySelector('button');if(b)b.textContent='Skopiowano ✓'}
+  clearTimeout(pwClearTimer);
+  pwClearTimer=setTimeout(()=>{pwShown={};try{navigator.clipboard.writeText('')}catch(e){}render()},30000);
+};
 
 function renderExtensions(){
   return `<div class="phead"><div><h2>Rozszerzenia</h2><div class="sub">WebView2</div></div></div>
@@ -183,7 +236,7 @@ function renderExtensions(){
 function renderAbout(){
   return `<div class="about-card">
     <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6cf6"/><stop offset="1" stop-color="#4f8cff"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#g2)"/><path d="M20 44c0-9 5-16 12-19 4-1.6 8-2 12-1.4-1.5 4-2 8-1.4 12 .7 4.6 3 8.6 6.4 11.4" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="46" cy="18" r="4" fill="#fff"/></svg>
-    <h1>GitSurf Browser</h1><div class="ver">wersja 0.3.0 · Rust + WebView2</div>
+    <h1>GitSurf Browser</h1><div class="ver">wersja 0.4.0 · Rust + WebView2</div>
     <div class="tech"><span>Rust</span><span>Wry + Tao</span><span>WebView2</span><span>SQLite</span><span>Tokio</span><span>Reqwest</span></div>
     <button class="btn primary" style="margin-top:14px" onclick="send('toggle_panel')">Zamknij</button>
   </div>`;
@@ -203,6 +256,7 @@ function renderMenu(){
     '<div class="mi-sep"></div>',
     menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',act('open_panel','history')),
     menuItem('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',act('open_panel','bookmarks')),
+    menuItem('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>','Hasła',act('open_panel','passwords')),
     '<div class="mi-sep"></div>',
     menuItem('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>','GitSurf Shield',act('open_panel','shield')),
     menuItem('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>','Rozszerzenia',act('open_panel','extensions')),
@@ -230,6 +284,7 @@ function render(){
   else if(section==='shield')body.innerHTML=renderShield();
   else if(section==='history')body.innerHTML=renderHistory();
   else if(section==='bookmarks')body.innerHTML=renderBookmarks();
+  else if(section==='passwords')body.innerHTML=renderPasswords();
   else if(section==='extensions')body.innerHTML=renderExtensions();
   else body.innerHTML=renderAbout();
 }

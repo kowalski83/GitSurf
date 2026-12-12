@@ -1,7 +1,7 @@
 use crate::database::{Bookmark, Db};
 
-pub fn add_with_folder(db: &Db, url: &str, title: &str, folder: &str) -> bool {
-    db.bookmark_add(url, title, folder)
+pub fn add_with_folder(db: &Db, url: &str, title: &str, folder: &str, favicon: &str) -> bool {
+    db.bookmark_add(url, title, folder, favicon)
 }
 
 pub fn update(db: &Db, id: i64, title: &str, folder: &str) {
@@ -10,6 +10,10 @@ pub fn update(db: &Db, id: i64, title: &str, folder: &str) {
 
 pub fn remove(db: &Db, id: i64) {
     db.bookmark_remove(id);
+}
+
+pub fn move_by(db: &Db, id: i64, dir: i64) {
+    db.bookmark_move(id, dir);
 }
 
 pub fn all(db: &Db) -> Vec<Bookmark> {
@@ -24,7 +28,7 @@ pub fn import(db: &Db, text: &str) -> usize {
             for it in items {
                 let url = it.get("url").and_then(|v| v.as_str()).unwrap_or("");
                 let title = it.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                if url.starts_with("http") && db.bookmark_add(url, title, "import") {
+                if url.starts_with("http") && db.bookmark_add(url, title, "import", "") {
                     count += 1;
                 }
             }
@@ -36,7 +40,7 @@ pub fn import(db: &Db, text: &str) -> usize {
                 if let Some(end) = rest.find('"') {
                     let url = &rest[..end];
                     let title = extract_title(line);
-                    if url.starts_with("http") && db.bookmark_add(url, &title, "import") {
+                    if url.starts_with("http") && db.bookmark_add(url, &title, "import", "") {
                         count += 1;
                     }
                 }
@@ -44,6 +48,48 @@ pub fn import(db: &Db, text: &str) -> usize {
         }
     }
     count
+}
+
+/// Eksport do formatu Netscape Bookmark File (HTML) — standard importu
+/// w większości przeglądarek.
+pub fn export_html(db: &Db) -> String {
+    let marks = db.bookmarks_all();
+    let mut out = String::from(
+        "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n\
+         <!-- This is an automatically generated file.\n     \
+         It will be read and overwritten.\n     \
+         DO NOT EDIT! -->\n\
+         <META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n\
+         <TITLE>Zakładki GitSurf</TITLE>\n\
+         <H1>Zakładki GitSurf</H1>\n\
+         <DL><p>\n",
+    );
+    let mut last_folder = String::new();
+    for b in &marks {
+        let folder = if b.folder.is_empty() { "Bez folderu" } else { b.folder.as_str() };
+        if folder != last_folder {
+            if !last_folder.is_empty() {
+                out.push_str("</DL><p>\n");
+            }
+            out.push_str(&format!("<DT><H3>{}</H3>\n<DL><p>\n", escape_html(folder)));
+            last_folder = folder.to_string();
+        }
+        let title = if b.title.is_empty() { b.url.as_str() } else { b.title.as_str() };
+        out.push_str(&format!(
+            "<DT><A HREF=\"{}\">{}</A>\n",
+            escape_html(&b.url),
+            escape_html(title)
+        ));
+    }
+    out.push_str("</DL><p>\n</DL><p>\n");
+    out
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn extract_title(line: &str) -> String {

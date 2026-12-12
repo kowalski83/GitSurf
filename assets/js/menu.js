@@ -12,6 +12,7 @@ document.getElementById('m').innerHTML=[
   '<div class="mi-sep"></div>',
   mi('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>','Historia',`${act('open_panel','history')};${close}`),
   mi('<path d="M6 3h12v18l-6-4-6 4V3z"/>','Zakładki',`${act('open_panel','bookmarks')};${close}`),
+  mi('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>','Hasła',`${act('open_panel','passwords')};${close}`),
   '<div class="mi-sep"></div>',
   mi('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>','GitSurf Shield',`${act('open_panel','shield')};${close}`),
   mi('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>','Rozszerzenia',`${act('open_panel','extensions')};${close}`),

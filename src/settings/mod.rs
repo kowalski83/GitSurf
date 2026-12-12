@@ -13,6 +13,18 @@ pub struct Settings {
     pub launch_at_startup: bool,
     pub clear_history_on_exit: bool,
     pub auto_open_download: bool,
+    // --- Prywatność i dane (0.4) ---
+    pub remember_history: bool,
+    pub save_passwords: bool,
+    pub offer_save_password: bool,
+    pub autofill_logins: bool,
+    pub persist_logins: bool,
+    pub restore_session: bool,
+    pub ask_before_closing_tabs: bool,
+    pub clear_data_on_exit: bool,
+    pub show_bookmark_bar: bool,
+    #[serde(default)]
+    pub blocked_login_origins: Vec<String>,
 }
 
 impl Default for Settings {
@@ -27,6 +39,16 @@ impl Default for Settings {
             launch_at_startup: false,
             clear_history_on_exit: false,
             auto_open_download: false,
+            remember_history: true,
+            save_passwords: true,
+            offer_save_password: true,
+            autofill_logins: true,
+            persist_logins: true,
+            restore_session: true,
+            ask_before_closing_tabs: false,
+            clear_data_on_exit: false,
+            show_bookmark_bar: true,
+            blocked_login_origins: Vec::new(),
         }
     }
 }
