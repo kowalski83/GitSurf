@@ -23,10 +23,12 @@ function renderDownloads(){
   $('dlList').innerHTML=list.length?list.map(d=>{
     const pct=d.total?Math.min(100,Math.round(d.downloaded*100/d.total)):0;
     const acts=[];
-    if(d.status==='pobieranie')acts.push(`<button onclick="send('pause_download','${d.id}')">Pauza</button>`);
-    if(d.status==='wstrzymane')acts.push(`<button onclick="send('resume_download','${d.id}')">Wznów</button>`);
-    if(d.status==='pobieranie'||d.status==='wstrzymane')acts.push(`<button onclick="send('cancel_download','${d.id}')">Anuluj</button>`);
-    if(d.status==='błąd'||d.status==='anulowane')acts.push(`<button onclick="send('retry_download','${d.id}')">Ponów</button>`);
+    if(!d.native){
+      if(d.status==='pobieranie')acts.push(`<button onclick="send('pause_download','${d.id}')">Pauza</button>`);
+      if(d.status==='wstrzymane')acts.push(`<button onclick="send('resume_download','${d.id}')">Wznów</button>`);
+      if(d.status==='pobieranie'||d.status==='wstrzymane')acts.push(`<button onclick="send('cancel_download','${d.id}')">Anuluj</button>`);
+      if(d.status==='błąd'||d.status==='anulowane')acts.push(`<button onclick="send('retry_download','${d.id}')">Ponów</button>`);
+    }
     if(d.status==='ukończono')acts.push(`<button onclick="send('open_download_file','${d.id}')">Otwórz</button><button onclick="send('reveal_download','${d.id}')">Folder</button>`);
     return `<div class="dl-item">
       <div class="r1"><span class="st ${esc(d.status)}">${esc(statusLabel(d.status))}</span><span class="name" title="${esc(d.path||d.name)}">${esc(d.name)}</span></div>

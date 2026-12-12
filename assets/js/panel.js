@@ -65,6 +65,11 @@ function statusHtml(s){
 
 function dlActions(d){
   const id=d.id,st=d.status;
+  // Pobrania natywne WebView2 (ze stron) — bez postępu/pauzy/anulowania.
+  if(d.native){
+    if(st==='ukończono')return`<span class="mini-btns"><button onclick="send('open_download_file','${id}')">Otwórz</button><button onclick="send('reveal_download','${id}')">Folder</button></span>`;
+    return'<span class="mini-btns"></span>';
+  }
   let h='';
   if(st==='pobieranie')h+=`<button onclick="send('pause_download','${id}')">Pauza</button>`;
   if(st==='wstrzymane')h+=`<button onclick="send('resume_download','${id}')">Wznów</button>`;
@@ -203,6 +208,8 @@ function renderBookmarks(){
 
 let pwQuery='';
 let pwShown={};
+let pwBrowsers=null; // null = chooser ukryty, [] = brak przeglądarek
+window.__gitsurfBrowserList=function(list){pwBrowsers=list||[];render()};
 function renderPasswords(){
   const q=pwQuery.toLowerCase();
   const list=(state.credentials||[]).filter(c=>!q||c.origin.toLowerCase().includes(q)||c.username.toLowerCase().includes(q));
@@ -220,9 +227,26 @@ function renderPasswords(){
         </span></div>
     </div>`;
   }).join(''):'<div class="empty">Brak zapisanych haseł.<br>Hasła zapisują się po Twojej zgodzie na stronach z formularzem logowania.</div>';
+  let chooser='';
+  if(pwBrowsers){
+    if(pwBrowsers.length){
+      chooser=`<div class="item" style="display:block;border-color:var(--accent)">
+        <div class="lab" style="margin-bottom:8px">Wybierz przeglądarkę do importu:</div>
+        <div class="mini-btns" style="margin-left:0;flex-wrap:wrap">
+          ${pwBrowsers.map(b=>`<button class="btn small" onclick="pwBrowsers=null;send('import_browser_passwords','${esc(b.name).replace(/'/g,"\\'")}')">${esc(b.name)} (${b.count})</button>`).join('')}
+          <button class="btn small primary" onclick="pwBrowsers=null;send('import_browser_passwords','all')">Wszystkie</button>
+          <button class="btn small" onclick="pwBrowsers=null;render()">Anuluj</button>
+        </div>
+        <div class="desc" style="margin-top:8px">Firefox nie jest obsługiwany (szyfrowanie NSS). Wpisy Chrome 127+ z app-bound encryption są pomijane.</div>
+      </div>`;
+    }else{
+      chooser='<div class="notice">Nie znaleziono zainstalowanych przeglądarek Chromium.</div>';
+      pwBrowsers=null;
+    }
+  }
   return `<div class="phead"><div><h2>Menadżer haseł</h2><div class="sub">${list.length} zapisanych logowań · szyfrowane DPAPI</div></div>
-    <div class="pactions"><input type="text" class="set" style="width:120px" placeholder="Szukaj…" value="${esc(pwQuery)}" oninput="pwQuery=this.value;render()"><button class="btn small" onclick="send('import_passwords')">Importuj…</button><button class="btn small" onclick="if(confirm('Eksport zawiera hasła w postaci JAWNEJ. Kontynuować?'))send('export_passwords')">Eksport…</button></div></div>
-    ${noticeHtml()}${body}
+    <div class="pactions"><input type="text" class="set" style="width:120px" placeholder="Szukaj…" value="${esc(pwQuery)}" oninput="pwQuery=this.value;render()"><button class="btn small" onclick="send('list_browser_passwords')">Z przeglądarki…</button><button class="btn small" onclick="send('import_passwords')">Importuj plik…</button><button class="btn small" onclick="if(confirm('Eksport zawiera hasła w postaci JAWNEJ. Kontynuować?'))send('export_passwords')">Eksport…</button></div></div>
+    ${noticeHtml()}${chooser}${body}
     <div class="desc" style="padding:8px 4px">Hasła są szyfrowane Windows DPAPI i nie są nigdzie logowane. Kopiowanie do schowka jest Twoją odpowiedzialnością — wyczyść schowek po użyciu.</div>`;
 }
 function editCred(id,user){
@@ -259,13 +283,13 @@ function renderExtensions(){
 function renderAbout(){
   return `<div class="about-card">
     <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6cf6"/><stop offset="1" stop-color="#4f8cff"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#g2)"/><path d="M20 44c0-9 5-16 12-19 4-1.6 8-2 12-1.4-1.5 4-2 8-1.4 12 .7 4.6 3 8.6 6.4 11.4" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="46" cy="18" r="4" fill="#fff"/></svg>
-    <h1>GitSurf Browser</h1><div class="ver">wersja 0.4.0 · Rust + WebView2</div>
+    <h1>GitSurf Browser</h1><div class="ver">wersja 0.4.2 · Rust + WebView2</div>
     <div class="tech"><span>Rust</span><span>Wry + Tao</span><span>WebView2</span><span>SQLite</span><span>Tokio</span><span>Reqwest</span></div>
   </div>`;
 }
 
 function renderHelp(){
-  return `<div class="phead"><div><h2>Pomoc</h2><div class="sub">GitSurf Browser 0.4.0</div></div></div>
+  return `<div class="phead"><div><h2>Pomoc</h2><div class="sub">GitSurf Browser 0.4.2</div></div></div>
   <div class="item" style="display:block;line-height:1.8">
     <div class="lab" style="margin-bottom:6px">Skróty klawiszowe</div>
     <div class="desc">Ctrl+T nowa karta · Ctrl+W zamknij kartę · Ctrl+L adres · Ctrl+R odśwież · Ctrl+N nowa karta · Ctrl+Shift+T przywróć kartę · Ctrl+Tab / Ctrl+Shift+Tab następna/poprzednia karta</div>

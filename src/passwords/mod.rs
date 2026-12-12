@@ -1,11 +1,13 @@
 use crate::database::Db;
 
+pub mod browser_import;
+
 /// Menedżer haseł GitSurf: wykrywanie formularzy logowania, DPAPI, autouzupełnianie.
 
 // ---------- DPAPI (Windows CryptProtectData) ----------
 
 #[cfg(windows)]
-mod dpapi {
+pub(crate) mod dpapi {
     use std::ffi::c_void;
 
     const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
@@ -199,9 +201,164 @@ pub fn save(db: &Db, origin: &str, username: &str, password: &str) -> bool {
     }
 }
 
+/// Normalizuje „origin” z pliku importu: pełny URL → scheme://host[:port],
+/// sama domena → https://domena. Zwraca pusty string przy niepowodzeniu.
+pub fn normalize_origin(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let with_scheme = if raw.contains("://") {
+        raw.to_string()
+    } else {
+        format!("https://{raw}")
+    };
+    match url::Url::parse(&with_scheme) {
+        Ok(u) => {
+            let host = match u.host_str() {
+                Some(h) => h,
+                None => return String::new(),
+            };
+            let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+            format!("{}://{}{}", u.scheme(), host, port)
+        }
+        Err(_) => String::new(),
+    }
+}
+
+fn json_str<'a>(item: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|k| item.get(*k).and_then(|v| v.as_str()))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Prosty parser CSV z obsługą pól w cudzysłowach i separatorami , lub ;.
+fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let sep = if text.lines().next().unwrap_or("").contains(';') {
+        ';'
+    } else {
+        ','
+    };
+    let mut rows = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    field.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else if c == '"' {
+            in_quotes = true;
+        } else if c == sep {
+            row.push(field.trim().to_string());
+            field.clear();
+        } else if c == '\n' || c == '\r' {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            row.push(field.trim().to_string());
+            field.clear();
+            if row.iter().any(|f| !f.is_empty()) {
+                rows.push(std::mem::take(&mut row));
+            } else {
+                row.clear();
+            }
+        } else {
+            field.push(c);
+        }
+    }
+    if !field.trim().is_empty() || !row.is_empty() {
+        row.push(field.trim().to_string());
+        if row.iter().any(|f| !f.is_empty()) {
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+/// Mapuje kolumny CSV po nagłówku (np. Chrome: name,url,username,password,note).
+/// Zwraca (idx_origin, idx_user, idx_pass) albo None.
+fn csv_header_map(header: &[String]) -> Option<(usize, usize, usize)> {
+    let lower: Vec<String> = header.iter().map(|h| h.to_lowercase()).collect();
+    let find = |names: &[&str]| {
+        lower.iter().position(|h| names.iter().any(|n| h == n || h.contains(n)))
+    };
+    let o = find(&["url", "origin", "site", "website", "adres", "strona", "link"])?;
+    let u = find(&["username", "login", "user", "email", "użytkownik", "konto"])?;
+    let p = find(&["password", "pass", "pwd", "hasło", "haslo"])?;
+    if o == u || o == p || u == p {
+        return None;
+    }
+    Some((o, u, p))
+}
+
+/// Heurystyka dla CSV bez nagłówka: origin = pole z „://” lub http,
+/// hasło = ostatnie niepuste pole, login = pole przed hasłem.
+fn csv_guess_map(fields: &[String]) -> Option<(usize, usize, usize)> {
+    let non_empty: Vec<usize> = (0..fields.len()).filter(|&i| !fields[i].is_empty()).collect();
+    if non_empty.len() < 3 {
+        return None;
+    }
+    let o = non_empty
+        .iter()
+        .copied()
+        .find(|&i| fields[i].contains("://") || fields[i].starts_with("http"))
+        .unwrap_or(non_empty[0]);
+    let p = *non_empty.last()?;
+    if p == o {
+        return None;
+    }
+    // Login: niepuste pole tuż przed hasłem (pomijając origin).
+    let u = non_empty
+        .iter()
+        .copied()
+        .rev()
+        .find(|&i| i != p && i != o)
+        .unwrap_or_else(|| {
+            // Chrome: name,url,user,pass — user jest zaraz po url.
+            non_empty
+                .iter()
+                .copied()
+                .find(|&i| i > o && i != p)
+                .unwrap_or(o)
+        });
+    if u == o || u == p {
+        return None;
+    }
+    Some((o, u, p))
+}
+
+fn looks_like_header(fields: &[String]) -> bool {
+    // Nagłówek to same nazwy kolumn — bez URL-i i bez długich pól.
+    if fields.iter().any(|f| f.contains("://") || f.len() > 24) {
+        return false;
+    }
+    let joined = fields.join(" ").to_lowercase();
+    (joined.contains("url") || joined.contains("origin") || joined.contains("site"))
+        && (joined.contains("user")
+            || joined.contains("login")
+            || joined.contains("email")
+            || joined.contains("hasło")
+            || joined.contains("haslo")
+            || joined.contains("password")
+            || joined.contains("pass"))
+}
+
 /// Import haseł z pliku: JSON (format eksportu GitSurf — tablica
-/// obiektów {origin, username, password}) lub CSV
-/// (origin,login,hasło — separator , lub ;, opcjonalny nagłówek).
+/// obiektów {origin, username, password}; akceptowane też aliasy
+/// url/login/pass) lub CSV z auto-detekcją kolumn
+/// (format Chrome: name,url,username,password,note;
+///  format GitSurf: origin,login,hasło).
 /// Zwraca (zaimportowane, pominięte).
 pub fn import(db: &Db, text: &str) -> (usize, usize) {
     let mut imported = 0usize;
@@ -210,14 +367,18 @@ pub fn import(db: &Db, text: &str) -> (usize, usize) {
     if trimmed.starts_with('[') {
         if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(trimmed) {
             for item in &arr {
-                let origin = item.get("origin").and_then(|v| v.as_str()).unwrap_or("");
-                let username = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
-                let password = item.get("password").and_then(|v| v.as_str()).unwrap_or("");
+                let origin_raw = json_str(item, &["origin", "url", "site", "website"])
+                    .unwrap_or("");
+                let username = json_str(item, &["username", "login", "user", "email"])
+                    .unwrap_or("");
+                let password = json_str(item, &["password", "pass", "pwd", "hasło", "haslo"])
+                    .unwrap_or("");
+                let origin = normalize_origin(origin_raw);
                 if origin.is_empty() || username.is_empty() || password.is_empty() {
                     skipped += 1;
                     continue;
                 }
-                if save(db, origin, username, password) {
+                if save(db, &origin, username, password) {
                     imported += 1;
                 } else {
                     skipped += 1;
@@ -226,32 +387,37 @@ pub fn import(db: &Db, text: &str) -> (usize, usize) {
             return (imported, skipped);
         }
     }
-    for (i, line) in trimmed.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let sep = if line.contains(';') { ';' } else { ',' };
-        let parts: Vec<&str> = line.split(sep).map(|s| s.trim()).collect();
-        if parts.len() < 3 {
-            skipped += 1;
-            continue;
-        }
-        let (origin, username, password) = (parts[0], parts[1], parts[2]);
-        // Pomiń nagłówek CSV.
-        if i == 0
-            && (origin.eq_ignore_ascii_case("origin")
-                || origin.eq_ignore_ascii_case("url")
-                || origin.eq_ignore_ascii_case("site")
-                || origin.eq_ignore_ascii_case("login"))
-        {
-            continue;
-        }
+    let rows = parse_csv(trimmed);
+    if rows.is_empty() {
+        return (0, 0);
+    }
+    // Nagłówek? (pierwszy wiersz z nazwami kolumn)
+    let header_map = if looks_like_header(&rows[0]) {
+        csv_header_map(&rows[0])
+    } else {
+        None
+    };
+    let start = if header_map.is_some() { 1 } else { 0 };
+    for fields in rows.iter().skip(start) {
+        let (o, u, p) = match header_map {
+            Some(m) => m,
+            None => match csv_guess_map(fields) {
+                Some(m) => m,
+                None => {
+                    skipped += 1;
+                    continue;
+                }
+            },
+        };
+        let get = |i: usize| fields.get(i).map(|s| s.as_str()).unwrap_or("");
+        let origin = normalize_origin(get(o));
+        let username = get(u).trim();
+        let password = get(p).trim();
         if origin.is_empty() || username.is_empty() || password.is_empty() {
             skipped += 1;
             continue;
         }
-        if save(db, origin, username, password) {
+        if save(db, &origin, username, password) {
             imported += 1;
         } else {
             skipped += 1;
@@ -472,5 +638,64 @@ mod tests {
         let blob = encrypt("moje-haslo-123").expect("encrypt");
         assert!(!blob.contains("moje-haslo-123"));
         assert_eq!(decrypt(&blob).as_deref(), Some("moje-haslo-123"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn import_chrome_csv_with_header() {
+        let db = Db::open_in_memory();
+        let csv = "name,url,username,password,note\n\
+                   GitHub,https://github.com/login,octo,sekret123,\n\
+                   Google,https://accounts.google.com/,ja@poczta.pl,haslo456,\n";
+        let (n, skip) = import(&db, csv);
+        assert_eq!((n, skip), (2, 0));
+        let creds = db.credential_all_meta();
+        assert_eq!(creds.len(), 2);
+        assert!(creds.iter().any(|c| c.origin == "https://github.com" && c.username == "octo"));
+        assert!(creds.iter().any(|c| c.origin == "https://accounts.google.com" && c.username == "ja@poczta.pl"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn import_gitsurf_csv_no_header() {
+        let db = Db::open_in_memory();
+        let csv = "https://a.pl,jan,haslo1\nhttps://b.pl,ola,haslo2\n";
+        let (n, skip) = import(&db, csv);
+        assert_eq!((n, skip), (2, 0));
+        let creds = db.credential_all_meta();
+        assert_eq!(creds.len(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn import_json_aliases() {
+        let db = Db::open_in_memory();
+        let json = r#"[
+            {"url":"https://x.pl/login","login":"u1","pass":"p1"},
+            {"origin":"https://y.pl","username":"u2","password":"p2"},
+            {"site":"z.pl","email":"u3@x.pl","pwd":"p3"}
+        ]"#;
+        let (n, skip) = import(&db, json);
+        assert_eq!((n, skip), (3, 0));
+        let creds = db.credential_all_meta();
+        assert!(creds.iter().any(|c| c.origin == "https://x.pl" && c.username == "u1"));
+        assert!(creds.iter().any(|c| c.origin == "https://y.pl" && c.username == "u2"));
+        assert!(creds.iter().any(|c| c.origin == "https://z.pl" && c.username == "u3@x.pl"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn import_csv_quoted_fields() {
+        let db = Db::open_in_memory();
+        let csv = "name,url,username,password\n\
+                   \"Moje, konto\",https://q.pl,\"u,ser\",\"pa\"\"ss\"\n";
+        let (n, skip) = import(&db, csv);
+        assert_eq!((n, skip), (1, 0));
+        let creds = db.credential_all_meta();
+        assert_eq!(creds.len(), 1);
+        assert_eq!(creds[0].username, "u,ser");
+        // Hasło z cudzysłowem — sprawdź przez odszyfrowanie.
+        let blob = db.credential_all_with_blob()[0].3.clone();
+        assert_eq!(decrypt(&blob).as_deref(), Some("pa\"ss"));
     }
 }

@@ -1,4 +1,5 @@
 use crate::browser::{BrowserShared, UiEvent};
+use crate::database::default_downloads_dir;
 use futures_util::StreamExt;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -19,6 +20,9 @@ pub struct DownloadItem {
     pub downloaded: u64,
     pub speed: u64,
     pub error: Option<String>,
+    /// true = pobiera sam WebView2 (natywnie, z cookies sesji) —
+    /// brak postępu/pauzy/anulowania, ale linki wymagające logowania działają.
+    pub native: bool,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -62,8 +66,28 @@ impl Manager {
         suggested_name: Option<&str>,
         id: Option<u64>,
     ) -> u64 {
+        self.begin_ex(shared, url, suggested_name, id, None)
+    }
+
+    /// Jak `begin`, ale z opcjonalnym nagłówkiem Referer (np. strona,
+    /// z której pochodzi plik wideo — niektóre CDN-y go wymagają).
+    pub fn begin_ex(
+        self: &Arc<Self>,
+        shared: &Rc<BrowserShared>,
+        url: &str,
+        suggested_name: Option<&str>,
+        id: Option<u64>,
+        referer: Option<String>,
+    ) -> u64 {
         let item_id = id.unwrap_or_else(|| shared.alloc_id());
-        let dir = PathBuf::from(&shared.settings.borrow().download_dir);
+        // Pusty/nieprawidłowy folder → domyślny (inaczej plik trafiłby
+        // do katalogu roboczego procesu i „zginął”).
+        let dir_setting = shared.settings.borrow().download_dir.clone();
+        let dir = if dir_setting.trim().is_empty() {
+            default_downloads_dir()
+        } else {
+            PathBuf::from(&dir_setting)
+        };
         let _ = std::fs::create_dir_all(&dir);
 
         let name = suggested_name
@@ -80,6 +104,9 @@ impl Manager {
                     .filter(|s| !s.is_empty() && s != "/")
             })
             .unwrap_or_else(|| "pobieranie".to_string());
+        // Nazwa pliku z URL-a może zawierać query/fragment i znaki
+        // niedozwolone w Windows — sanityzujemy.
+        let name = sanitize_filename(&name);
 
         let dest = unique_path(&dir, &name);
         let resume_from = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
@@ -105,6 +132,7 @@ impl Manager {
                     downloaded: resume_from,
                     speed: 0,
                     error: None,
+                    native: false,
                 });
             }
         }
@@ -131,6 +159,7 @@ impl Manager {
                 url,
                 dest,
                 resume_from,
+                referer,
             )
             .await;
             controls.lock().unwrap().remove(&item_id);
@@ -150,12 +179,94 @@ impl Manager {
         item_id
     }
 
+    /// Pobieranie inicjowane przez WebView2 (kliknięcie linku na stronie).
+    /// WebView2 pobiera NATYWNIE — z cookies sesji, redirectami itp. —
+    /// do podanej ścieżki. Zwraca docelową ścieżkę do ustawienia jako
+    /// ResultFilePath. Zwraca None, gdy nie udało się zarejestrować.
+    pub fn native_begin(
+        &self,
+        shared: &Rc<BrowserShared>,
+        url: &str,
+        suggested_name: Option<&str>,
+    ) -> Option<PathBuf> {
+        let dir_setting = shared.settings.borrow().download_dir.clone();
+        let dir = if dir_setting.trim().is_empty() {
+            default_downloads_dir()
+        } else {
+            PathBuf::from(&dir_setting)
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let name = suggested_name
+            .map(sanitize_filename)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "pobieranie".to_string());
+        let dest = unique_path(&dir, &name);
+        let id = shared.alloc_id();
+        {
+            let mut dl = shared.downloads.borrow_mut();
+            dl.push(DownloadItem {
+                id,
+                name,
+                url: url.to_string(),
+                path: dest.to_string_lossy().to_string(),
+                status: "pobieranie".to_string(),
+                total: None,
+                downloaded: 0,
+                speed: 0,
+                error: None,
+                native: true,
+            });
+        }
+        shared.push_state();
+        Some(dest)
+    }
+
+    /// Zakończenie natywnego pobierania WebView2 (download_completed_handler).
+    pub fn native_finish(&self, shared: &Rc<BrowserShared>, path: Option<&PathBuf>, success: bool) {
+        let found = {
+            let dl = shared.downloads.borrow();
+            dl.iter()
+                .find(|d| {
+                    d.native
+                        && path
+                            .map(|p| d.path == p.to_string_lossy())
+                            .unwrap_or(false)
+                })
+                .map(|d| (d.id, d.path.clone()))
+        };
+        if let Some((id, file_path)) = found {
+            let size = std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
+            {
+                let mut dl = shared.downloads.borrow_mut();
+                if let Some(it) = dl.iter_mut().find(|d| d.id == id) {
+                    if success && size > 0 {
+                        it.status = "ukończono".to_string();
+                        it.downloaded = size;
+                        it.error = None;
+                    } else if success {
+                        it.status = "błąd".to_string();
+                        it.error = Some("Pusty plik".to_string());
+                    } else {
+                        it.status = "błąd".to_string();
+                        it.error = Some("Pobieranie przerwane".to_string());
+                    }
+                }
+            }
+            if success && size > 0 && shared.settings.borrow().auto_open_download {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/c", "start", "", &file_path])
+                    .spawn();
+            }
+            shared.push_state();
+        }
+    }
+
     pub fn pause(self: &Arc<Self>, shared: &Rc<BrowserShared>, id: u64) {
         if let Some(c) = self.controls.lock().unwrap().get(&id) {
             c.paused.store(true, Ordering::Relaxed);
         }
         if let Some(item) = shared.downloads.borrow_mut().iter_mut().find(|d| d.id == id) {
-            if item.status == "pobieranie" {
+            if item.status == "pobieranie" && !item.native {
                 item.status = "wstrzymane".to_string();
             }
         }
@@ -167,7 +278,7 @@ impl Manager {
             c.paused.store(false, Ordering::Relaxed);
         }
         if let Some(item) = shared.downloads.borrow_mut().iter_mut().find(|d| d.id == id) {
-            if item.status == "wstrzymane" {
+            if item.status == "wstrzymane" && !item.native {
                 item.status = "pobieranie".to_string();
             }
         }
@@ -179,7 +290,9 @@ impl Manager {
             c.cancel.store(true, Ordering::Relaxed);
         }
         if let Some(item) = shared.downloads.borrow_mut().iter_mut().find(|d| d.id == id) {
-            item.status = "anulowane".to_string();
+            if !item.native {
+                item.status = "anulowane".to_string();
+            }
         }
         shared.push_state();
     }
@@ -187,7 +300,9 @@ impl Manager {
     pub fn retry(self: &Arc<Self>, shared: &Rc<BrowserShared>, id: u64) {
         let item = shared.downloads.borrow().iter().find(|d| d.id == id).cloned();
         if let Some(item) = item {
-            if matches!(item.status.as_str(), "błąd" | "anulowane" | "wstrzymane") {
+            if !item.native
+                && matches!(item.status.as_str(), "błąd" | "anulowane" | "wstrzymane")
+            {
                 self.begin(shared, &item.url, Some(&item.name), Some(id));
             }
         }
@@ -207,6 +322,7 @@ async fn run_download(
     url: String,
     dest: PathBuf,
     resume_from: u64,
+    referer: Option<String>,
 ) -> Result<(u64, Option<u64>), (DownloadError, u64, Option<u64>)> {
     let mut downloaded = resume_from;
     let mut total: Option<u64> = None;
@@ -227,7 +343,16 @@ async fn run_download(
         Err(e) => fail!(DownloadError::Failed(format!("Plik: {e}"))),
     };
 
-    let mut request = client.get(&url);
+    let mut request = client
+        .get(&url)
+        // User-Agent przeglądarki — część CDN-ów odrzuca nietypowe UA.
+        .header(
+            reqwest::header::USER_AGENT,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        );
+    if let Some(r) = referer {
+        request = request.header(reqwest::header::REFERER, r);
+    }
     if resume_from > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
     }
@@ -254,6 +379,27 @@ async fn run_download(
     }
     if !response.status().is_success() {
         fail!(DownloadError::Failed(format!("HTTP {}", response.status())));
+    }
+
+    // Klasyczny objaw „pobrania bez logowania”: serwer zwraca 200 z
+    // stroną HTML (logowanie/błąd) zamiast pliku. Jeśli nazwa pliku
+    // nie kończy się na .html, traktujemy to jako błąd — inaczej
+    // użytkownik dostałby „ukończono” z plikiem HTML.
+    let is_html = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_lowercase().contains("text/html"))
+        .unwrap_or(false);
+    let name_lower = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let expects_html = name_lower.ends_with(".html") || name_lower.ends_with(".htm");
+    if is_html && !expects_html {
+        fail!(DownloadError::Failed(
+            "Serwer zwrócił stronę HTML zamiast pliku (wymagane logowanie lub zły link)".to_string(),
+        ));
     }
 
     total = response.content_length().map(|l| l + offset);
@@ -290,6 +436,15 @@ async fn run_download(
         }
     }
     file.flush().await.ok();
+    drop(file);
+    // Weryfikacja: plik musi istnieć i mieć treść. Pusty plik po
+    // „ukończono” to zwykle objaw błędu po stronie serwera.
+    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        fail!(DownloadError::Failed(
+            "Serwer zwrócił pusty plik (może wymagać logowania)".to_string(),
+        ));
+    }
     Ok((downloaded, total))
 }
 
@@ -310,6 +465,27 @@ fn send_update(
         speed,
         error,
     }));
+}
+
+/// Usuwa znaki niedozwolone w nazwach plików Windows i query/fragment
+/// z końcówki nazwy (np. `video.mp4?token=abc` → `video.mp4`).
+pub fn sanitize_filename(name: &str) -> String {
+    // Odetnij query/fragment, jeśli ktoś podał pełny URL jako nazwę.
+    let base = name.split(['?', '#']).next().unwrap_or(name);
+    let cleaned: String = base
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches('.').trim().to_string();
+    if cleaned.is_empty() {
+        "pobieranie".to_string()
+    } else {
+        cleaned
+    }
 }
 
 pub fn unique_path(dir: &PathBuf, name: &str) -> PathBuf {
@@ -361,5 +537,14 @@ mod tests {
         let p = unique_path(&dir, "README");
         assert_eq!(p.file_name().unwrap(), "README");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitize_filename_strips_invalid() {
+        assert_eq!(sanitize_filename("video.mp4?token=abc"), "video.mp4");
+        assert_eq!(sanitize_filename("a/b\\c:d*e\"f<g>h|i"), "a_b_c_d_e_f_g_h_i");
+        assert_eq!(sanitize_filename("plik."), "plik");
+        assert_eq!(sanitize_filename("   "), "pobieranie");
+        assert_eq!(sanitize_filename("normalne-nazwa_1.zip"), "normalne-nazwa_1.zip");
     }
 }

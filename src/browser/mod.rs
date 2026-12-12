@@ -894,6 +894,77 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 }
             }
         }
+        "list_browser_passwords" => {
+            // Wykryj przeglądarki Chromium z liczbą haseł i wyślij listę
+            // do panelu (wybór przed importem).
+            let list: Vec<serde_json::Value> = crate::passwords::browser_import::list_browsers()
+                .into_iter()
+                .map(|b| serde_json::json!({ "name": b.name, "count": b.count }))
+                .collect();
+            let js = format!(
+                "window.__gitsurfBrowserList&&window.__gitsurfBrowserList({})",
+                serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+            );
+            if let Some(panel) = shared.panel.borrow().as_ref() {
+                let _ = panel.evaluate_script(&js);
+            }
+            if let Some(lid) = shared.library_tab_id.get() {
+                let tabs = shared.tabs.borrow();
+                if let Some(tab) = tabs.iter().find(|t| t.id == lid) {
+                    let _ = tab.webview.evaluate_script(&js);
+                }
+            }
+        }
+        "import_browser_passwords" => {
+            // Import z Chrome/Edge/Brave/Vivaldi/Chromium/Opera (Chromium).
+            // value = nazwa przeglądarki lub "all"/pusty = wszystkie.
+            // Firefox nie jest obsługiwany (szyfrowanie NSS).
+            let pick = msg.value.clone().unwrap_or_default();
+            let results: Vec<crate::passwords::browser_import::BrowserImportResult> =
+                if pick.is_empty() || pick == "all" {
+                    crate::passwords::browser_import::import_from_browsers(&shared.db)
+                } else {
+                    crate::passwords::browser_import::import_browser(&shared.db, &pick)
+                        .into_iter()
+                        .collect()
+                };
+            if results.is_empty() {
+                shared.set_notice("Nie znaleziono przeglądarek Chromium z zapisanymi hasłami");
+            } else {
+                let mut parts = Vec::new();
+                let mut total = 0usize;
+                for r in &results {
+                    total += r.imported;
+                    if let Some(e) = &r.error {
+                        parts.push(format!("{}: błąd ({e})", r.name));
+                    } else if r.imported > 0 || r.skipped > 0 {
+                        parts.push(format!("{}: {} nowych", r.name, r.imported));
+                    }
+                }
+                if total == 0 && parts.is_empty() {
+                    shared.set_notice("Nie znaleziono haseł do zaimportowania");
+                } else {
+                    let detail = if parts.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", parts.join(", "))
+                    };
+                    shared.set_notice(&format!("Zaimportowano {total} haseł z przeglądarek{detail}"));
+                }
+                shared.push_state();
+            }
+            // Wyczyść chooser w panelu.
+            let clear = "window.__gitsurfBrowserList&&window.__gitsurfBrowserList([])";
+            if let Some(panel) = shared.panel.borrow().as_ref() {
+                let _ = panel.evaluate_script(clear);
+            }
+            if let Some(lid) = shared.library_tab_id.get() {
+                let tabs = shared.tabs.borrow();
+                if let Some(tab) = tabs.iter().find(|t| t.id == lid) {
+                    let _ = tab.webview.evaluate_script(clear);
+                }
+            }
+        }
         "import_passwords" => {
             if let Some(path) = rfd::FileDialog::new()
                 .add_filter("Hasła (JSON/CSV)", &["json", "csv", "txt"])
@@ -1074,9 +1145,13 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                         .next()
                         .filter(|s| !s.is_empty())
                         .map(|s| s.to_string());
-                    shared
-                        .downloads_mgr
-                        .begin(shared, &v.url, name.as_deref(), None);
+                    shared.downloads_mgr.begin_ex(
+                        shared,
+                        &v.url,
+                        name.as_deref(),
+                        None,
+                        if v.page.is_empty() { None } else { Some(v.page.clone()) },
+                    );
                 }
             }
         }

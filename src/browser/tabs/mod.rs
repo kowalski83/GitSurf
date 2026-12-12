@@ -468,19 +468,35 @@ impl BrowserShared {
                 }
             })
             .with_new_window_req_handler(crate::adblock::popup_handler(shield))
-            .with_download_started_handler(move |url, path| {
-                // WĹ‚asny menedĹĽer pobierania (postÄ™p/pauza/anulowanie) â€”
-                // odmawiamy natywnego pobierania WebView2 dla URL http(s).
-                if url.starts_with("http://") || url.starts_with("https://") {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string());
-                    shared_dl_start
-                        .downloads_mgr
-                        .begin(&shared_dl_start, &url, name.as_deref(), None);
-                    return false;
+            .with_download_started_handler({
+                let shared_dl = shared_dl_start.clone();
+                move |url, path| {
+                    // Pobieranie inicjowane ze strony robi SAM WebView2 —
+                    // ma cookies sesji, redirecty i podpisane URL-e CDN.
+                    // Nasz reqwest nie ma cookies, więc linki wymagające
+                    // logowania zwracały stronę HTML zamiast pliku.
+                    // Ustawiamy ResultFilePath na nasz folder pobierania.
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        let name = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string());
+                        if let Some(dest) = shared_dl
+                            .downloads_mgr
+                            .native_begin(&shared_dl, &url, name.as_deref())
+                        {
+                            *path = dest;
+                        }
+                    }
+                    true
                 }
-                true
+            })
+            .with_download_completed_handler({
+                let shared_dl = shared_dl_start.clone();
+                move |_url, path, success| {
+                    shared_dl
+                        .downloads_mgr
+                        .native_finish(&shared_dl, path.as_ref(), success);
+                }
             });
         if let Some(u) = url {
             builder = builder.with_url(&u);

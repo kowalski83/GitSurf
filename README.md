@@ -31,7 +31,7 @@ Gotowy skrypt Inno Setup 6: `installer.iss` (sprawdza WebView2 Runtime, skróty 
 cargo build --release
 # 2. skompiluj instalator (wymaga Inno Setup 6)
 iscc installer.iss
-# wynik: installer\GitSurf-Setup-0.4.1.exe
+# wynik: installer\GitSurf-Setup-0.4.2.exe
 ```
 
 ## Co jest zaimplementowane
@@ -39,7 +39,7 @@ iscc installer.iss
 - **Nawigacja** — wstecz/dalej/odśwież, strona główna (konfigurowalna), wskaźnik HTTPS, kopiowanie adresu, wyszukiwarki Google/Bing/DuckDuckGo.
 - **Nowe okno** — osobny proces `gitsurf.exe`.
 - **Menu ☰** — Nowa karta, Nowe okno, Pobrane pliki, Pobrane filmy, Video Detector, Historia, Zakładki, Hasła, GitSurf Shield, Rozszerzenia, Ustawienia, O programie.
-- **Download Manager** — własny downloader (reqwest+tokio): nazwa, rozmiar, typ, pasek postępu, prędkość, pauza/wznowienie (HTTP Range), anulowanie, ponawianie, wybór folderu, otwieranie pliku/folderu, opcja auto-otwierania po pobraniu. Pliki lądują w `%USERPROFILE%\Downloads\GitSurf`.
+- **Download Manager** — pobrania inicjowane ze stron robi **sam WebView2** (natywnie, z cookies sesji, redirectami i podpisanymi URL-e CDN — linki wymagające logowania działają), z zapisem do folderu GitSurf i statusami w UI; pobrania z Video Detectora idą przez własny downloader (reqwest+tokio): nazwa, rozmiar, typ, pasek postępu, prędkość, pauza/wznowienie (HTTP Range), anulowanie, ponawianie, wybór folderu, otwieranie pliku/folderu, opcja auto-otwierania po pobraniu. Pliki lądują w `%USERPROFILE%\Downloads\GitSurf`. Wykrywanie strony HTML zwróconej zamiast pliku i pustych plików (błąd z wyjaśnieniem zamiast fałszywego „ukończono”).
 - **Pobrane filmy** — filtr pobrań po rozszerzeniach wideo (MP4/WebM/MKV/AVI/MOV/HLS/DASH).
 - **Video Detector** — skanowanie DOM i `performance` resources: MP4, WebM, HLS (.m3u8), DASH (.mpd), strumienie MSE (blob:); jakość HLS/DASH pobierana z playlist, rozmiar plików MP4/WebM przez HEAD; pobieranie plików wideo i playlist HLS/DASH (jako pliki tekstowe).
 - **Historia** — SQLite (`%APPDATA%\GitSurf\gitsurf.db`): URL, tytuł, data/godzina, favicon; deduplikacja kolejnych wpisów; wyszukiwanie, filtrowanie po dacie (dzisiaj/tydzień/miesiąc), usuwanie wpisów, czyszczenie. Zapisywana przy każdym załadowaniu strony (wyłączane w Ustawieniach).
@@ -47,6 +47,8 @@ iscc installer.iss
 - **Sesja** — automatyczny zapis otwartych kart (URL, tytuł, przypięcie, kolejność, aktywna) do SQLite `browser_sessions`/`session_tabs` — throttlowany co ~2 s i przy każdej zmianie, oraz natychmiast przy zamykaniu. Przy starcie odtwarza wszystkie karty jako prawdziwe WebView2 (ustawienie „Przywracaj poprzednią sesję”). Opcja pytania przed zamknięciem wielu kart.
 - **Trwały profil WebView2** — wspólny `WebContext` z jawnym User Data Folder (`%LOCALAPPDATA%\GitSurf\EBWebView`) dla wszystkich webviewów: cookies, localStorage i zalogowania przetrzymują restart (o ile witryna sama nie unieważnia sesji).
 - **Menadżer haseł** — wykrywanie formularzy logowania wstrzykniętym skryptem, propozycja zapisu (Zapisz / Nigdy dla tej strony / Nie teraz), hasła szyfrowane **Windows DPAPI** (CryptProtectData) — w SQLite tylko blob, nigdy plaintext; panel Hasła z wyszukiwaniem, edycją loginu, usuwaniem, pokazywaniem/ kopiowaniem hasła (odszyfrowanie tylko do panelu, auto-czyszczenie po 30 s) i eksportem z ostrzeżeniem. Autouzupełnianie po domenie z fallbackiem na domeny nadrzędne; hasła nie trafiają do logów ani stanu JSON. Zwykłe strony nie mogą wołać uprzywilejowanych akcji IPC (whitelist).
+- **Import haseł z przeglądarek** — przycisk „Z przeglądarki…” w panelu Hasła importuje hasła bezpośrednio z **Chrome, Edge, Brave, Vivaldi, Chromium i Opery** (wszystkie profile): czyta `Login Data` (SQLite, kopiowane do temp, bo przeglądarka blokuje plik), klucz AES-256 z `Local State` (DPAPI) i odszyfrowuje hasła AES-256-GCM (`v10`/`v11`). Originy normalizowane do `scheme://host`. **Firefox nie jest obsługiwany** (szyfrowanie NSS/key4.db); wpisy Chrome 127+ z „app-bound encryption” (`v20`) są pomijane.
+- **Import haseł z pliku** — JSON (eksport GitSurf; akceptowane aliasy `url`/`login`/`pass`/`pwd`/`email`) i CSV z auto-detekcją kolumn: format Chrome (`name,url,username,password,note`), format GitSurf (`origin,login,hasło`), pola w cudzysłowach, separatory `,`/`;`.
 - **Ustawienia** — motyw ciemny/jasny/systemowy, wyszukiwarka, strona główna, kolor akcentu, folder pobierania, auto-otwieranie pobrań, uruchamianie z systemem (rejestr Run), czyszczenie historii przy zamknięciu, **eksport/import ustawień (JSON)**, sekcja Prywatność i dane (historia, hasła, autouzupełnianie, sesja, pasek zakładek, czyszczenie przy zamykaniu).
 - **GitSurf Shield** — blokada popupów (licznik zablokowanych), **filtr żądań sieciowych** przez natywne WebView2 `WebResourceRequested` (własna warstwa COM `webview2-com`, bez modyfikacji wry): reguły EasyList/EasyPrivacy/AdGuard Base/AdGuard Tracking Protection z cache per-lista i ręczną aktualizacją, własne reguły, statystyki zablokowanych żądań. Obsługiwany podzbiór składni ABP: `||`, `|`, `^`, `*`, `@@`, `$domain`, `$third-party`, `$important`, `$match-case` i typy zasobów (script, image, stylesheet, font, media, document, xmlhttprequest, websocket, ping, csp, object, subdocument, popup) — reguły z nieobsługiwanymi opcjami (np. `$replace`, `$csp=`, `$webrtc`) są pomijane. Filtry kosmetyczne CSS (element hiding) z tych samych list, dedykowany panel z listami filtrów i statystykami.
 - **Prywatność** — czyszczenie cookies, pamięci podręcznej i danych przeglądania WebView2 (`ClearBrowsingDataAll`) dla wszystkich kart z poziomu Ustawień.
@@ -59,6 +61,7 @@ iscc installer.iss
 - **Pauza pobierania** — serwer musi obsługiwać HTTP Range; w przeciwnym razie wznowienie zaczyna od nowa.
 - **Autouzupełnianie haseł** — przy wielu kontach na jednej domenie wypełniane jest ostatnio używane; wybór konta odbywa się w panelu Hasła. Logowania nie są gwarantowane na stronach unieważniających sesję (np. część banków).
 - **Eksport haseł** — plik JSON zawiera hasła w postaci jawnej (za potwierdzeniem); trzymaj go bezpiecznie.
+- **Import z Firefox** — hasła Firefoksa używają szyfrowania NSS (key4.db), którego nie da się wiarygodnie odszyfrować bez bibliotek Mozilla; import z Firefoksa nie jest obsługiwany. Chrome 127+ z „app-bound encryption” (`v20`) — wpisy pomijane.
 - **Czyszczenie danych** — dostępne przez `WebView::clear_all_browsing_data()` (WebView2 `ClearBrowsingDataAll`); czyści cookies, cache, dane formularzy itp. dla wszystkich webviewów.
 - **Przechwytywanie pobierań ze stron** — WebView2 nie udostępnia zdarzenia download przez wry; pobrania obsługuje menedżer GitSurf.
 
@@ -72,7 +75,7 @@ src/
   video_detector/    — skrypt skanujący + jakość HLS/DASH
   adblock/           — GitSurf Shield (filtry CSS + sieciowe, net_win.rs = WebView2 COM)
   history/ bookmarks/ settings/ database/ utils/
-  passwords/         — DPAPI, wykrywanie logowania, autouzupełnianie
+  passwords/         — DPAPI, wykrywanie logowania, autouzupełnianie, import z przeglądarek (browser_import.rs)
   sessions/          — zapis/odczyt sesji kart
 assets/
   index.html  panel.html  menu.html  downloads.html  settings.html  about.html
