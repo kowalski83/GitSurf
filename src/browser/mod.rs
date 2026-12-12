@@ -439,9 +439,9 @@ impl BrowserShared {
         }));
     }
 
-    /// Strona prosi o autouzupełnienie — sprawdza zapisane logowania
-    /// dla originu (z fallbackiem na domeny nadrzędne) i wstrzykuje
-    /// dane tylko do tej konkretnej karty.
+    /// Strona prosi o autouzupełnienie — wysyła listę zapisanych logowań
+    /// dla originu (z fallbackiem na domeny nadrzędne) do konkretnej karty.
+    /// Strona pokazuje je jako dropdown pod polem logowania.
     pub fn handle_credential_lookup(self: &Rc<Self>, tab_id: u64, origin: String) {
         if self.inprivate {
             return;
@@ -452,16 +452,19 @@ impl BrowserShared {
                 return;
             }
         }
-        let Some((_, username, password)) = crate::passwords::find_for_origin(&self.db, &origin)
-        else {
+        let creds = crate::passwords::all_for_origin(&self.db, &origin);
+        if creds.is_empty() {
             return;
-        };
+        }
+        let list: Vec<serde_json::Value> = creds
+            .iter()
+            .map(|(u, p)| serde_json::json!({ "username": u, "password": p }))
+            .collect();
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
         let tabs = self.tabs.borrow();
         if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
-            let u = serde_json::to_string(&username).unwrap_or_else(|_| "\"\"".into());
-            let p = serde_json::to_string(&password).unwrap_or_else(|_| "\"\"".into());
             let _ = tab.webview.evaluate_script(&format!(
-                "window.__gitsurfAutofill&&window.__gitsurfAutofill({u},{p})"
+                "window.__gitsurfSetCredentials&&window.__gitsurfSetCredentials({json})"
             ));
         }
     }

@@ -166,18 +166,26 @@ pub fn origin_candidates(origin: &str) -> Vec<String> {
     out
 }
 
-/// Szuka zapisanego logowania dla originu (z fallbackiem na domeny nadrzędne).
-/// Zwraca (id, username, plaintext_password).
-pub fn find_for_origin(db: &Db, origin: &str) -> Option<(i64, String, String)> {
+/// Wszystkie logowania dla originu (z fallbackiem na domeny nadrzędne)
+/// → (username, plaintext_password). Biera wpisy z pierwszego originu,
+/// który ma jakiekolwiek zapisane dane.
+pub fn all_for_origin(db: &Db, origin: &str) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
     for cand in origin_candidates(origin) {
-        let found = db.credential_find_origin(&cand);
-        if let Some((id, username, blob, _)) = found.into_iter().next() {
-            if let Some(pass) = decrypt(&blob) {
-                return Some((id, username, pass));
+        for (_id, username, blob, _created) in db.credential_find_origin(&cand) {
+            if !seen.insert(username.clone()) {
+                continue;
+            }
+            if let Some(pw) = decrypt(&blob) {
+                out.push((username, pw));
             }
         }
+        if !out.is_empty() {
+            break;
+        }
     }
-    None
+    out
 }
 
 /// Zapisuje hasło (szyfrowane DPAPI). Zwraca false przy błędzie szyfrowania.
@@ -335,6 +343,94 @@ pub const DETECT_JS: &str = r#"
     setVal(f.user, username);
     setVal(f.pw, password);
   };
+
+  // --- Lista zapisanych logowań: dropdown pod polem (jak w Chrome) ---
+  let savedCreds = [];
+  window.__gitsurfSetCredentials = function (list) { savedCreds = list || []; };
+
+  function escHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function fillCred(c) {
+    const f = findLogin();
+    if (!f) return;
+    function setVal(el, v) {
+      if (!el) return;
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    setVal(f.user, c.username);
+    setVal(f.pw, c.password);
+  }
+
+  let pwDD = null;
+  function getDD() {
+    if (pwDD) return pwDD;
+    pwDD = document.createElement('div');
+    pwDD.style.cssText = 'position:fixed;z-index:2147483647;display:none;min-width:230px;max-width:340px;' +
+      'background:#1b1f2e;border:1px solid #ffffff22;border-radius:10px;box-shadow:0 12px 32px #000a;' +
+      'padding:6px;font-family:system-ui,-apple-system,sans-serif';
+    document.documentElement.appendChild(pwDD);
+    return pwDD;
+  }
+  function hideDD() { if (pwDD) pwDD.style.display = 'none'; }
+
+  function showDD(anchor) {
+    if (!savedCreds.length) return;
+    const f = findLogin();
+    if (!f) return;
+    const el = anchor || f.user || f.pw;
+    if (!el || !isVisible(el)) return;
+    const r = el.getBoundingClientRect();
+    const box = getDD();
+    box.innerHTML = '';
+    savedCreds.forEach(c => {
+      const item = document.createElement('div');
+      item.style.cssText = 'padding:8px 10px;border-radius:7px;cursor:pointer;color:#e8eaf2;font-size:13px;' +
+        'display:flex;justify-content:space-between;align-items:center;gap:12px';
+      item.innerHTML = '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+        escHtml(c.username) + '</span>' +
+        '<span style="color:#8b93a7;font-size:11px;letter-spacing:2px">••••</span>';
+      item.onmouseenter = () => { item.style.background = '#ffffff14'; };
+      item.onmouseleave = () => { item.style.background = ''; };
+      item.onmousedown = e => {
+        e.preventDefault(); e.stopPropagation();
+        fillCred(c);
+        hideDD();
+      };
+      box.appendChild(item);
+    });
+    box.style.display = 'block';
+    const bw = Math.max(230, Math.min(340, r.width));
+    box.style.width = bw + 'px';
+    box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - bw - 8)) + 'px';
+    const below = r.bottom + scrollY + 4;
+    const top = (below + box.offsetHeight > window.innerHeight + scrollY)
+      ? r.top + scrollY - box.offsetHeight - 4
+      : below;
+    box.style.top = Math.max(8, top) + 'px';
+  }
+
+  function looksLikeLoginField(el) {
+    if (!el || el.tagName !== 'INPUT') return false;
+    const type = (el.type || 'text').toLowerCase();
+    if (type === 'password') return true;
+    if (el.autocomplete === 'username' || el.autocomplete === 'email') return true;
+    const hay = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '')).toLowerCase();
+    return /user|login|mail|account|e-mail/.test(hay);
+  }
+
+  document.addEventListener('focusin', e => {
+    if (looksLikeLoginField(e.target)) setTimeout(() => showDD(e.target), 0);
+  }, true);
+  document.addEventListener('focusout', () => setTimeout(hideDD, 160), true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideDD(); }, true);
+  window.addEventListener('scroll', hideDD, true);
+  window.addEventListener('resize', hideDD);
 })();
 "#;
 
