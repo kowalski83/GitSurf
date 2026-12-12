@@ -408,9 +408,10 @@ pub const DETECT_JS: &str = r#"
     const bw = Math.max(230, Math.min(340, r.width));
     box.style.width = bw + 'px';
     box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - bw - 8)) + 'px';
-    const below = r.bottom + scrollY + 4;
-    const top = (below + box.offsetHeight > window.innerHeight + scrollY)
-      ? r.top + scrollY - box.offsetHeight - 4
+    // position:fixed → współrzędne względem viewport (bez scrollY).
+    const below = r.bottom + 4;
+    const top = (below + box.offsetHeight > window.innerHeight)
+      ? r.top - box.offsetHeight - 4
       : below;
     box.style.top = Math.max(8, top) + 'px';
   }
