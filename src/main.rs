@@ -56,6 +56,7 @@ fn main() -> wry::Result<()> {
         .expect("Nie można utworzyć okna GitSurf");
 
     let size = window.inner_size();
+    set_window_icon(&window);
 
     let db = database::Db::open_in(&profiles::data_dir_for(profile_id));
     let settings = settings::Settings::load(&db);
@@ -371,3 +372,56 @@ fn main() -> wry::Result<()> {
         }
     });
 }
+
+/// Ustawia ikonę okna (pasek tytułu Windows) z icon.ico —
+/// obok exe (instalator) lub w assets/ (dev).
+#[cfg(windows)]
+fn set_window_icon(window: &tao::window::Window) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_LOADFROMFILE, WM_SETICON,
+    };
+
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let path = [
+        exe_dir.map(|d| d.join("icon.ico")),
+        Some(std::path::PathBuf::from("assets/icon.ico")),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|p| p.exists());
+    let Some(path) = path else { return };
+
+    let wide: Vec<u16> = path
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let hwnd = HWND(window.hwnd() as *mut std::ffi::c_void);
+    unsafe {
+        for (px, icon_id) in [(16i32, ICON_SMALL), (32, ICON_BIG)] {
+            if let Ok(h) = LoadImageW(
+                None,
+                PCWSTR(wide.as_ptr()),
+                IMAGE_ICON,
+                px,
+                px,
+                LR_LOADFROMFILE,
+            ) {
+                SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(icon_id as usize)),
+                    Some(LPARAM(h.0 as isize)),
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn set_window_icon(_window: &tao::window::Window) {}
