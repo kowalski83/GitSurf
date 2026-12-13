@@ -1026,15 +1026,25 @@ pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> S
     if value.is_empty() {
         return "https://www.google.com".to_string();
     }
-    if value.starts_with("https://") || value.starts_with("http://") {
+    // Asocjacja pliku / przeciągnięcie pliku: ścieżka Windows → file:/// URL.
+    if !value.contains("://")
+        && !value.starts_with("file:")
+        && std::path::Path::new(value).is_file()
+    {
+        if let Ok(u) = url::Url::from_file_path(value) {
+            return u.to_string();
+        }
+    }
+    if value.starts_with("https://") || value.starts_with("http://") || value.starts_with("file://") {
         return value.to_string();
     }
     // Bezpieczeństwo: blokuj niebezpieczne schematy (javascript:, data:,
-    // vbscript:, file:) — WebView2 mógłby je wykonać w kontekście strony.
+    // vbscript:, about:) — WebView2 mógłby je wykonać w kontekście strony.
+    // file: jest dozwolony — pliki lokalne otwierane przez asocjacje.
     let lower = value.to_lowercase();
     if let Some(scheme) = lower.split(':').next() {
         if lower.contains(':')
-            && matches!(scheme, "javascript" | "data" | "vbscript" | "file" | "about")
+            && matches!(scheme, "javascript" | "data" | "vbscript" | "about")
         {
             return "about:blank".to_string();
         }

@@ -30,10 +30,17 @@ fn main() -> wry::Result<()> {
         .position(|a| a == "--url")
         .and_then(|i| args.get(i + 1))
         .cloned()
-        // Domyślna przeglądarka: Windows uruchamia exe z URL-em jako argumentem.
+        // Domyślna przeglądarka: Windows uruchamia exe z URL-em jako argumentem;
+        // asocjacje plików — ze ścieżką pliku lub file:// URL-em.
         .or_else(|| {
             args.iter()
-                .find(|a| a.starts_with("http://") || a.starts_with("https://"))
+                .skip(1)
+                .find(|a| {
+                    a.starts_with("http://")
+                        || a.starts_with("https://")
+                        || a.starts_with("file://")
+                        || std::path::Path::new(a.as_str()).is_file()
+                })
                 .cloned()
         });
     // Okno prywatne: brak trwałego profilu WebView2, historii, sesji i haseł.
@@ -497,14 +504,32 @@ fn register_url_protocols() {
         vec!["add", r"HKCU\Software\Classes\GitSurf", "/v", "DefaultIcon", "/d", icon.as_str(), "/f"],
         vec!["add", r"HKCU\Software\Classes\GitSurf\shell\open\command", "/ve", "/d", open_cmd.as_str(), "/f"],
         vec!["add", r"HKCU\Software\Classes\GitSurfHTML", "/ve", "/d", "GitSurfHTML Document", "/f"],
+        vec!["add", r"HKCU\Software\Classes\GitSurfHTML", "/v", "FriendlyTypeName", "/d", "GitSurf HTML Document", "/f"],
         vec!["add", r"HKCU\Software\Classes\GitSurfHTML", "/v", "DefaultIcon", "/d", icon.as_str(), "/f"],
         vec!["add", r"HKCU\Software\Classes\GitSurfHTML\shell\open\command", "/ve", "/d", open_cmd.as_str(), "/f"],
+        // Wzorzec Default Programs (Win10/11): Software\<App>\Capabilities
+        // + UrlAssociations — bez tego Settings nie pokazuje aplikacji na liście.
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities", "/v", "ApplicationName", "/d", "GitSurf Browser", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities", "/v", "ApplicationDescription", "/d", "Przeglądarka internetowa GitSurf", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\UrlAssociations", "/v", "http", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\UrlAssociations", "/v", "https", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".htm", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".html", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".shtml", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".xhtml", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".pdf", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".txt", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".svg", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".md", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\FileAssociations", "/v", ".json", "/d", "GitSurfHTML", "/f"],
+        vec!["add", r"HKCU\Software\GitSurf\Capabilities\Startmenu", "/v", "StartMenuInternet", "/d", "gitsurf.exe", "/f"],
+        // Stary wzorzec (StartMenuInternet) — zostaje dla "Otwórz za pomocą".
         vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf", "/ve", "/d", "GitSurf Browser", "/f"],
         vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities", "/v", "ApplicationName", "/d", "GitSurf Browser", "/f"],
         vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities", "/v", "ApplicationDescription", "/d", "Przeglądarka internetowa GitSurf", "/f"],
         vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities\URL Protocols", "/v", "http", "/d", "GitSurfHTML", "/f"],
         vec!["add", r"HKCU\Software\Clients\StartMenuInternet\GitSurf\Capabilities\URL Protocols", "/v", "https", "/d", "GitSurfHTML", "/f"],
-        vec!["add", r"HKCU\Software\RegisteredApplications", "/v", "GitSurf", "/d", r"Software\Clients\StartMenuInternet\GitSurf\Capabilities", "/f"],
+        vec!["add", r"HKCU\Software\RegisteredApplications", "/v", "GitSurf", "/d", r"Software\GitSurf\Capabilities", "/f"],
     ];
     for args in cmds {
         let mut c = std::process::Command::new("reg");

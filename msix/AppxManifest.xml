@@ -49,6 +49,22 @@
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="https" />
         </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="gitsurfhtml">
+            <uap:SupportedFileTypes>
+              <uap:FileType>.htm</uap:FileType>
+              <uap:FileType>.html</uap:FileType>
+              <uap:FileType>.shtml</uap:FileType>
+              <uap:FileType>.xhtml</uap:FileType>
+              <uap:FileType>.pdf</uap:FileType>
+              <uap:FileType>.txt</uap:FileType>
+              <uap:FileType>.svg</uap:FileType>
+              <uap:FileType>.md</uap:FileType>
+              <uap:FileType>.json</uap:FileType>
+            </uap:SupportedFileTypes>
+            <uap:DisplayName>GitSurf HTML Document</uap:DisplayName>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
         <desktop:Extension Category="windows.startupTask"
                             Executable="gitsurf.exe"
                             EntryPoint="Windows.FullTrustApplication">
