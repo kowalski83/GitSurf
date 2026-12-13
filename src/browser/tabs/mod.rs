@@ -76,8 +76,7 @@ impl BrowserShared {
         };
 
         let init_script = format!(
-            "{}{}{}",
-            video_detector::SCAN_JS,
+            "{}{}",
             crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
@@ -110,7 +109,7 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// ZakĹ‚adka â€žPobrane plikiâ€ť â€” wewnÄ™trzna strona GitSurf (nie http).
+    /// ZakĂ„Ä…Ă˘â‚¬Ĺˇadka Ä‚ËĂ˘â€šÂ¬ÄąÄľPobrane plikiÄ‚ËĂ˘â€šÂ¬ÄąÄ„ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ wewnÄ‚â€žĂ˘â€žËtrzna strona GitSurf (nie http).
     pub fn new_downloads_tab(self: &Rc<Self>) {
         let id = self.alloc_id();
         let is_first = self.tabs.borrow().is_empty();
@@ -120,8 +119,7 @@ impl BrowserShared {
             hidden_rect()
         };
         let init_script = format!(
-            "{}{}{}",
-            video_detector::SCAN_JS,
+            "{}{}",
             crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
@@ -154,7 +152,7 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// ZakĹ‚adka â€žUstawieniaâ€ť â€” wewnÄ™trzna strona GitSurf (nie http).
+    /// ZakĂ„Ä…Ă˘â‚¬Ĺˇadka Ä‚ËĂ˘â€šÂ¬ÄąÄľUstawieniaÄ‚ËĂ˘â€šÂ¬ÄąÄ„ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ wewnÄ‚â€žĂ˘â€žËtrzna strona GitSurf (nie http).
     pub fn new_settings_tab(self: &Rc<Self>) {
         let id = self.alloc_id();
         let is_first = self.tabs.borrow().is_empty();
@@ -164,8 +162,7 @@ impl BrowserShared {
             hidden_rect()
         };
         let init_script = format!(
-            "{}{}{}",
-            video_detector::SCAN_JS,
+            "{}{}",
             crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
@@ -200,11 +197,11 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// Karta â€žBibliotekaâ€ť â€” peĹ‚noekranowy panel z lewym sidebarem
-    /// (historia, zakĹ‚adki, hasĹ‚a, shield, video, rozszerzenia, pomoc).
-    /// Jedna karta jest ponownie uĹĽywana â€” sekcja przeĹ‚Ä…czana przez JS.
+    /// Karta Ä‚ËĂ˘â€šÂ¬ÄąÄľBibliotekaÄ‚ËĂ˘â€šÂ¬ÄąÄ„ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ peĂ„Ä…Ă˘â‚¬Ĺˇnoekranowy panel z lewym sidebarem
+    /// (historia, zakĂ„Ä…Ă˘â‚¬Ĺˇadki, hasĂ„Ä…Ă˘â‚¬Ĺˇa, shield, video, rozszerzenia, pomoc).
+    /// Jedna karta jest ponownie uĂ„Ä…Ă„Ëťywana Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ sekcja przeĂ„Ä…Ă˘â‚¬ĹˇÄ‚â€žĂ˘â‚¬Â¦czana przez JS.
     pub fn open_library(self: &Rc<Self>, section: String) {
-        // IstniejÄ…ca karta â€” przeĹ‚Ä…cz sekcjÄ™ i aktywuj.
+        // IstniejÄ‚â€žĂ˘â‚¬Â¦ca karta Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ przeĂ„Ä…Ă˘â‚¬ĹˇÄ‚â€žĂ˘â‚¬Â¦cz sekcjÄ‚â€žĂ˘â€žË i aktywuj.
         if let Some(id) = self.library_tab_id.get() {
             let exists = self.tabs.borrow().iter().any(|t| t.id == id);
             if exists {
@@ -238,8 +235,7 @@ impl BrowserShared {
             hidden_rect()
         };
         let init_script = format!(
-            "{}{}{}",
-            video_detector::SCAN_JS,
+            "{}{}",
             crate::passwords::DETECT_JS,
             if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                 self.shield.inject_script()
@@ -256,8 +252,8 @@ impl BrowserShared {
         let webview = self.create_tab_webview(id, bounds, init_script, None, Some(html));
         let title = match section.as_str() {
             "history" => "Historia",
-            "bookmarks" => "ZakĹ‚adki",
-            "passwords" => "HasĹ‚a",
+            "bookmarks" => "ZakĂ„Ä…Ă˘â‚¬Ĺˇadki",
+            "passwords" => "HasĂ„Ä…Ă˘â‚¬Ĺˇa",
             "shield" => "GitSurf Shield",
             "videos" => "Video Detector",
             "videos_dl" => "Pobrane filmy",
@@ -286,29 +282,28 @@ impl BrowserShared {
         self.push_state();
     }
 
-    /// Przywraca poprzedniÄ… sesjÄ™ z SQLite â€” tworzy prawdziwe instancje
-    /// WebView2 dla kaĹĽdej zapisanej karty (ukryte oprĂłcz aktywnej).
-    /// Zwraca true, jeĹ›li sesja zostaĹ‚a przywrĂłcona.
+    /// Przywraca poprzedniÄ‚â€žĂ˘â‚¬Â¦ sesjÄ‚â€žĂ˘â€žË z SQLite Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ tworzy prawdziwe instancje
+    /// WebView2 dla kaĂ„Ä…Ă„Ëťdej zapisanej karty (ukryte oprĂ„â€šÄąâ€šcz aktywnej).
+    /// Zwraca true, jeĂ„Ä…Ă˘â‚¬Ĺźli sesja zostaĂ„Ä…Ă˘â‚¬Ĺˇa przywrĂ„â€šÄąâ€šcona.
     pub fn restore_session(self: &Rc<Self>) -> bool {
         let Some((active_pos, mut saved)) = crate::sessions::load(&self.db) else {
             return false;
         };
-        // WewnÄ™trzne strony GitSurf (gitsurf://) nie sÄ… adresami http â€”
-        // pomijamy je przy restore (sÄ… odtwarzalne z menu).
+        // WewnÄ‚â€žĂ˘â€žËtrzne strony GitSurf (gitsurf://) nie sÄ‚â€žĂ˘â‚¬Â¦ adresami http Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ
+        // pomijamy je przy restore (sÄ‚â€žĂ˘â‚¬Â¦ odtwarzalne z menu).
         saved.retain(|t| !t.url.starts_with("gitsurf://"));
         if saved.is_empty() {
             return false;
         }
         if self.tabs.borrow().is_empty() == false {
-            return false; // juĹĽ sÄ… karty â€” nie nadpisuj
+            return false; // juĂ„Ä…Ă„Ëť sÄ‚â€žĂ˘â‚¬Â¦ karty Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ nie nadpisuj
         }
         let count = saved.len();
         for (i, st) in saved.iter().enumerate() {
             let id = self.alloc_id();
             let bounds = if i == active_pos { content_rect(self) } else { hidden_rect() };
             let init_script = format!(
-                "{}{}{}",
-                video_detector::SCAN_JS,
+                "{}{}",
                 crate::passwords::DETECT_JS,
                 if self.shield.enabled.load(std::sync::atomic::Ordering::Relaxed) {
                     self.shield.inject_script()
@@ -350,13 +345,19 @@ impl BrowserShared {
         let shield = self.shield.clone();
         let shield_net = self.shield.clone();
         let tab_id = id;
-        // WewnÄ™trzne strony GitSurf (html=Some) mogÄ… woĹ‚aÄ‡ peĹ‚ne API UI;
-        // zwykĹ‚e strony â€” tylko video/favicon/shortcut/credential_*.
+        // WewnÄ‚â€žĂ˘â€žËtrzne strony GitSurf (html=Some) mogÄ‚â€žĂ˘â‚¬Â¦ woĂ„Ä…Ă˘â‚¬ĹˇaÄ‚â€žĂ˘â‚¬Ë‡ peĂ„Ä…Ă˘â‚¬Ĺˇne API UI;
+        // zwykĂ„Ä…Ă˘â‚¬Ĺˇe strony Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ tylko video/favicon/shortcut/credential_*.
         let is_internal = html.is_some();
         let mut web_ctx = self.web_context.borrow_mut();
 
         let mut builder = WebViewBuilder::new_with_web_context(&mut web_ctx)
             .with_bounds(bounds)
+            // Video Detector w KAĹ»DYM framie â€” playery osadzane w iframe
+            // (vider.info, webshark i podobne) ĹĽyjÄ… poza dokumentem gĹ‚Ăłwnym.
+            .with_initialization_script_for_main_only(
+                video_detector::SCAN_JS.to_string(),
+                false,
+            )
             .with_initialization_script(init_script)
             .with_ipc_handler(move |request| {
                 if let Ok(msg) = serde_json::from_str::<crate::browser::UiMessage>(request.body()) {
@@ -405,9 +406,9 @@ impl BrowserShared {
                             }
                         }
                         _ => {
-                            // Tylko wewnÄ™trzne strony GitSurf (pobrane pliki,
-                            // ustawienia) mogÄ… woĹ‚aÄ‡ uprzywilejowane akcje.
-                            // ZwykĹ‚a strona internetowa nie moĹĽe np. wywoĹ‚aÄ‡
+                            // Tylko wewnÄ‚â€žĂ˘â€žËtrzne strony GitSurf (pobrane pliki,
+                            // ustawienia) mogÄ‚â€žĂ˘â‚¬Â¦ woĂ„Ä…Ă˘â‚¬ĹˇaÄ‚â€žĂ˘â‚¬Ë‡ uprzywilejowane akcje.
+                            // ZwykĂ„Ä…Ă˘â‚¬Ĺˇa strona internetowa nie moĂ„Ä…Ă„Ëťe np. wywoĂ„Ä…Ă˘â‚¬ĹˇaÄ‚â€žĂ˘â‚¬Ë‡
                             // reveal_credential ani clear_browsing_data.
                             if is_internal {
                                 crate::browser::handle_ui_message(&shared_ipc, msg);
@@ -474,13 +475,13 @@ impl BrowserShared {
             .with_download_started_handler({
                 let shared_dl = shared_dl_start.clone();
                 move |url, path| {
-                    // Pobieranie inicjowane ze strony robi SAM WebView2 —
+                    // Pobieranie inicjowane ze strony robi SAM WebView2 Ă˘â‚¬â€ť
                     // ma cookies sesji, redirecty i podpisane URL-e CDN.
-                    // Nasz reqwest nie ma cookies, więc linki wymagające
-                    // logowania zwracały stronę HTML zamiast pliku.
+                    // Nasz reqwest nie ma cookies, wiĂ„â„˘c linki wymagajĂ„â€¦ce
+                    // logowania zwracaÄąâ€šy stronĂ„â„˘ HTML zamiast pliku.
                     // Ustawiamy ResultFilePath na nasz folder pobierania.
                     if url.starts_with("http://") || url.starts_with("https://") {
-                        // WebView2 nie renderuje PDF — zamiast pobierać,
+                        // WebView2 nie renderuje PDF Ă˘â‚¬â€ť zamiast pobieraĂ„â€ˇ,
                         // otwieramy wbudowany viewer pdf.js w nowej karcie.
                         if is_pdf_url(&url) {
                             let encoded = url::form_urlencoded::byte_serialize(url.as_bytes())
@@ -522,12 +523,12 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostÄ™pne"),
+                    .expect("Okno nie jest dostÄ‚â€žĂ˘â€žËpne"),
             )
-            .expect("Nie moĹĽna utworzyÄ‡ karty WebView2");
-        // GitSurf Shield — filtr żądań sieciowych (WebResourceRequested).
-        // Tylko dla stron http(s); strony wewnętrzne GitSurf nie ładują
-        // zasobów zewnętrznych. Handler sam sprawdza shield.enabled.
+            .expect("Nie moĂ„Ä…Ă„Ëťna utworzyÄ‚â€žĂ˘â‚¬Ë‡ karty WebView2");
+        // GitSurf Shield Ă˘â‚¬â€ť filtr ÄąÄ˝Ă„â€¦daÄąâ€ž sieciowych (WebResourceRequested).
+        // Tylko dla stron http(s); strony wewnĂ„â„˘trzne GitSurf nie Äąâ€šadujĂ„â€¦
+        // zasobÄ‚Ĺ‚w zewnĂ„â„˘trznych. Handler sam sprawdza shield.enabled.
         if !is_internal {
             let _ = crate::adblock::attach_net_filter(&webview, shield_net);
         }
@@ -569,20 +570,20 @@ impl BrowserShared {
         }
         let len = self.tabs.borrow().len();
         if was_active {
-            // ZamkniÄ™to aktywnÄ… â€” przeskocz na sÄ…siedniÄ… (poprzedniÄ…
-            // pozycjÄ™, przyciÄ™tÄ… do zakresu).
+            // ZamkniÄ‚â€žĂ˘â€žËto aktywnÄ‚â€žĂ˘â‚¬Â¦ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ przeskocz na sÄ‚â€žĂ˘â‚¬Â¦siedniÄ‚â€žĂ˘â‚¬Â¦ (poprzedniÄ‚â€žĂ˘â‚¬Â¦
+            // pozycjÄ‚â€žĂ˘â€žË, przyciÄ‚â€žĂ˘â€žËtÄ‚â€žĂ˘â‚¬Â¦ do zakresu).
             self.active_tab
                 .set(len.saturating_sub(1).min(self.active_tab.get()));
         } else if let Some(pos) = removed_pos {
-            // ZamkniÄ™to kartÄ™ PRZED aktywnÄ… â€” indeks aktywnej siÄ™
-            // przesuwa, inaczej wskazywaĹ‚by poza zakres i ĹĽadna karta
-            // by siÄ™ nie pokazaĹ‚a (biaĹ‚e tĹ‚o).
+            // ZamkniÄ‚â€žĂ˘â€žËto kartÄ‚â€žĂ˘â€žË PRZED aktywnÄ‚â€žĂ˘â‚¬Â¦ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ indeks aktywnej siÄ‚â€žĂ˘â€žË
+            // przesuwa, inaczej wskazywaĂ„Ä…Ă˘â‚¬Ĺˇby poza zakres i Ă„Ä…Ă„Ëťadna karta
+            // by siÄ‚â€žĂ˘â€žË nie pokazaĂ„Ä…Ă˘â‚¬Ĺˇa (biaĂ„Ä…Ă˘â‚¬Ĺˇe tĂ„Ä…Ă˘â‚¬Ĺˇo).
             let cur = self.active_tab.get();
             if pos < cur {
                 self.active_tab.set(cur.saturating_sub(1).min(len.saturating_sub(1)));
             }
         }
-        // Zawsze przytnij indeks do zakresu (bezpieczeĹ„stwo).
+        // Zawsze przytnij indeks do zakresu (bezpieczeĂ„Ä…Ă˘â‚¬Ĺľstwo).
         let cur = self.active_tab.get();
         if cur >= len {
             self.active_tab.set(len.saturating_sub(1));
@@ -604,7 +605,7 @@ impl BrowserShared {
         if let Some(c) = closed {
             let label = if c.title.is_empty() { c.url.clone() } else { c.title.clone() };
             self.new_tab(Some(c.url));
-            self.set_notice(&format!("PrzywrĂłcono: {label}"));
+            self.set_notice(&format!("PrzywrĂ„â€šÄąâ€šcono: {label}"));
         }
     }
 
@@ -673,8 +674,8 @@ impl BrowserShared {
         let active = self.active_tab.get();
         for (i, tab) in self.tabs.borrow().iter().enumerate() {
             let _ = tab.webview.set_bounds(if i == active { rect } else { hidden });
-            // Oszczędzanie RAM: nieaktywne karty dostają MemoryUsageLevel::Low
-            // (WebView2 sam przycina pamięć; stan strony pozostaje zachowany).
+            // OszczĂ„â„˘dzanie RAM: nieaktywne karty dostajĂ„â€¦ MemoryUsageLevel::Low
+            // (WebView2 sam przycina pamiĂ„â„˘Ă„â€ˇ; stan strony pozostaje zachowany).
             #[cfg(windows)]
             {
                 use wry::WebViewExtWindows;
@@ -709,8 +710,8 @@ impl BrowserShared {
     }
 
     pub fn layout_panel(self: &Rc<Self>) {
-        // â€žO programieâ€ť â€” osobny overlay tworzony po kartach (na wierzchu
-        // w z-order), wyĹ›rodkowany nad treĹ›ciÄ… strony.
+        // Ä‚ËĂ˘â€šÂ¬ÄąÄľO programieÄ‚ËĂ˘â€šÂ¬ÄąÄ„ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ osobny overlay tworzony po kartach (na wierzchu
+        // w z-order), wyĂ„Ä…Ă˘â‚¬Ĺźrodkowany nad treĂ„Ä…Ă˘â‚¬ĹźciÄ‚â€žĂ˘â‚¬Â¦ strony.
         if let Some(wv) = self.about_wv.borrow().as_ref() {
             let bounds = if self.about_open.get() {
                 let (w, h) = self
@@ -756,7 +757,7 @@ impl BrowserShared {
                 })
                 .unwrap_or((1280, 800));
             let bounds = if open && section == "menu" {
-                // Menu â° â€” overlay pod paskiem narzÄ™dzi, nad treĹ›ciÄ… strony.
+                // Menu Ä‚ËĂ‚ÂĂ‚Â° Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ overlay pod paskiem narzÄ‚â€žĂ˘â€žËdzi, nad treĂ„Ä…Ă˘â‚¬ĹźciÄ‚â€žĂ˘â‚¬Â¦ strony.
                 let top = crate::browser::CHROME_HEIGHT as i32 + 6;
                 let avail = win_h.saturating_sub(top as u32 + 12);
                 Rect {
@@ -788,8 +789,8 @@ impl BrowserShared {
             };
             let _ = panel.set_bounds(bounds);
         }
-        // Powiadomienie o zapisie hasĹ‚a â€” pĹ‚ywajÄ…ca karta w prawym
-        // dolnym rogu treĹ›ci, bez wpĹ‚ywu na layout stron.
+        // Powiadomienie o zapisie hasĂ„Ä…Ă˘â‚¬Ĺˇa Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ pĂ„Ä…Ă˘â‚¬ĹˇywajÄ‚â€žĂ˘â‚¬Â¦ca karta w prawym
+        // dolnym rogu treĂ„Ä…Ă˘â‚¬Ĺźci, bez wpĂ„Ä…Ă˘â‚¬Ĺˇywu na layout stron.
         if let Some(wv) = self.cred_wv.borrow().as_ref() {
             let bounds = if self.credential_prompt.borrow().is_some() {
                 let (w, h) = self
@@ -842,17 +843,17 @@ impl BrowserShared {
                 }
             }
         }
-        // relayout (nie tylko layout_panel): karty muszÄ… zmieniÄ‡ szerokoĹ›Ä‡
-        // zgodnie z content_rect, inaczej zasĹ‚aniajÄ… panel w z-order.
+        // relayout (nie tylko layout_panel): karty muszÄ‚â€žĂ˘â‚¬Â¦ zmieniÄ‚â€žĂ˘â‚¬Ë‡ szerokoĂ„Ä…Ă˘â‚¬ĹźÄ‚â€žĂ˘â‚¬Ë‡
+        // zgodnie z content_rect, inaczej zasĂ„Ä…Ă˘â‚¬ĹˇaniajÄ‚â€žĂ˘â‚¬Â¦ panel w z-order.
         self.relayout();
         self.push_state();
     }
 
-    /// â€žO programieâ€ť â€” overlay tworzony leniwie (po kartach, wiÄ™c jest
-    /// na wierzchu w z-order i nie chowa siÄ™ pod treĹ›ciÄ… strony).
+    /// Ä‚ËĂ˘â€šÂ¬ÄąÄľO programieÄ‚ËĂ˘â€šÂ¬ÄąÄ„ Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ overlay tworzony leniwie (po kartach, wiÄ‚â€žĂ˘â€žËc jest
+    /// na wierzchu w z-order i nie chowa siÄ‚â€žĂ˘â€žË pod treĂ„Ä…Ă˘â‚¬ĹźciÄ‚â€žĂ˘â‚¬Â¦ strony).
     pub fn open_about(self: &Rc<Self>) {
-        // Ten sam problem z-order co menu â€” odtwarzaj webview przy
-        // kaĹĽdym otwarciu, by overlay byĹ‚ na wierzchu.
+        // Ten sam problem z-order co menu Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ odtwarzaj webview przy
+        // kaĂ„Ä…Ă„Ëťdym otwarciu, by overlay byĂ„Ä…Ă˘â‚¬Ĺˇ na wierzchu.
         self.about_wv.borrow_mut().take();
         let html = include_str!("../../../assets/about.html")
             .replace("<!--CSS-->", include_str!("../../../assets/css/app.css"))
@@ -867,9 +868,9 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostÄ™pne"),
+                    .expect("Okno nie jest dostÄ‚â€žĂ˘â€žËpne"),
             )
-            .expect("Nie moĹĽna utworzyÄ‡ okna â€žO programieâ€ť");
+            .expect("Nie moĂ„Ä…Ă„Ëťna utworzyÄ‚â€žĂ˘â‚¬Ë‡ okna Ä‚ËĂ˘â€šÂ¬ÄąÄľO programieÄ‚ËĂ˘â€šÂ¬ÄąÄ„");
         *self.about_wv.borrow_mut() = Some(wv);
         self.about_open.set(true);
     }
@@ -878,8 +879,8 @@ impl BrowserShared {
         self.about_open.set(false);
     }
 
-    /// Overlay powiadomienia o zapisie hasĹ‚a â€” odtwarzany przy kaĹĽdym
-    /// pokazaniu, by byĹ‚ najwyĹĽej w z-order (ponad kartami).
+    /// Overlay powiadomienia o zapisie hasĂ„Ä…Ă˘â‚¬Ĺˇa Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ odtwarzany przy kaĂ„Ä…Ă„Ëťdym
+    /// pokazaniu, by byĂ„Ä…Ă˘â‚¬Ĺˇ najwyĂ„Ä…Ă„Ëťej w z-order (ponad kartami).
     pub fn refresh_cred_overlay(self: &Rc<Self>) {
         self.cred_wv.borrow_mut().take();
         let html = include_str!("../../../assets/credential.html")
@@ -897,15 +898,15 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostÄ™pne"),
+                    .expect("Okno nie jest dostÄ‚â€žĂ˘â€žËpne"),
             )
-            .expect("Nie moĹĽna utworzyÄ‡ powiadomienia o haĹ›le");
+            .expect("Nie moĂ„Ä…Ă„Ëťna utworzyÄ‚â€žĂ˘â‚¬Ë‡ powiadomienia o haĂ„Ä…Ă˘â‚¬Ĺźle");
         *self.cred_wv.borrow_mut() = Some(wv);
         self.layout_panel();
     }
 
-    /// Menu â° â€” osobny overlay webview, tworzony leniwie (po kartach,
-    /// wiÄ™c jest na wierzchu w z-order).
+    /// Menu Ä‚ËĂ‚ÂĂ‚Â° Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ osobny overlay webview, tworzony leniwie (po kartach,
+    /// wiÄ‚â€žĂ˘â€žËc jest na wierzchu w z-order).
     pub fn toggle_menu_overlay(self: &Rc<Self>) {
         if self.menu_open.get() {
             self.menu_open.set(false);
@@ -914,9 +915,9 @@ impl BrowserShared {
             }
             return;
         }
-        // Overlay musi byÄ‡ NAJWYĹ»SZY w z-order â€” pozycje menu mogÄ…
-        // tworzyÄ‡ karty (np. â€žNowa kartaâ€ť), ktĂłre przykryĹ‚yby stary
-        // menu_wv. Dlatego przy kaĹĽdym otwarciu tworzony jest nowy
+        // Overlay musi byÄ‚â€žĂ˘â‚¬Ë‡ NAJWYĂ„Ä…Ă‚Â»SZY w z-order Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ pozycje menu mogÄ‚â€žĂ˘â‚¬Â¦
+        // tworzyÄ‚â€žĂ˘â‚¬Ë‡ karty (np. Ä‚ËĂ˘â€šÂ¬ÄąÄľNowa kartaÄ‚ËĂ˘â€šÂ¬ÄąÄ„), ktĂ„â€šÄąâ€šre przykryĂ„Ä…Ă˘â‚¬Ĺˇyby stary
+        // menu_wv. Dlatego przy kaĂ„Ä…Ă„Ëťdym otwarciu tworzony jest nowy
         // webview (lekki, lokalny HTML).
         self.menu_wv.borrow_mut().take();
         let html = include_str!("../../../assets/menu.html")
@@ -934,13 +935,13 @@ impl BrowserShared {
                 self.window
                     .borrow()
                     .as_ref()
-                    .expect("Okno nie jest dostÄ™pne"),
+                    .expect("Okno nie jest dostÄ‚â€žĂ˘â€žËpne"),
             )
-            .expect("Nie moĹĽna utworzyÄ‡ menu WebView2");
+            .expect("Nie moĂ„Ä…Ă„Ëťna utworzyÄ‚â€žĂ˘â‚¬Ë‡ menu WebView2");
         *self.menu_wv.borrow_mut() = Some(wv);
         self.menu_open.set(true);
-        // Menu zaczyna siÄ™ tuĹĽ pod przyciskiem â° (koniec navrow),
-        // niezaleĹĽnie od paska zakĹ‚adek/dialogu haseĹ‚.
+        // Menu zaczyna siÄ‚â€žĂ˘â€žË tuĂ„Ä…Ă„Ëť pod przyciskiem Ä‚ËĂ‚ÂĂ‚Â° (koniec navrow),
+        // niezaleĂ„Ä…Ă„Ëťnie od paska zakĂ„Ä…Ă˘â‚¬Ĺˇadek/dialogu haseĂ„Ä…Ă˘â‚¬Ĺˇ.
         let top = crate::browser::CHROME_HEIGHT as i32 + 6;
         let win_h = self
             .window
@@ -1007,7 +1008,7 @@ impl BrowserShared {
     }
 }
 
-/// Czy URL wskazuje na plik PDF (po rozszerzeniu w ścieżce).
+/// Czy URL wskazuje na plik PDF (po rozszerzeniu w Äąâ€şcieÄąÄ˝ce).
 fn is_pdf_url(url: &str) -> bool {
     url::Url::parse(url)
         .ok()
@@ -1026,7 +1027,7 @@ pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> S
     if value.is_empty() {
         return "https://www.google.com".to_string();
     }
-    // Asocjacja pliku / przeciągnięcie pliku: ścieżka Windows → file:/// URL.
+    // Asocjacja pliku / przeciĂ„â€¦gniĂ„â„˘cie pliku: Äąâ€şcieÄąÄ˝ka Windows Ă˘â€ â€™ file:/// URL.
     if !value.contains("://")
         && !value.starts_with("file:")
         && std::path::Path::new(value).is_file()
@@ -1038,9 +1039,9 @@ pub fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> S
     if value.starts_with("https://") || value.starts_with("http://") || value.starts_with("file://") {
         return value.to_string();
     }
-    // Bezpieczeństwo: blokuj niebezpieczne schematy (javascript:, data:,
-    // vbscript:, about:) — WebView2 mógłby je wykonać w kontekście strony.
-    // file: jest dozwolony — pliki lokalne otwierane przez asocjacje.
+    // BezpieczeÄąâ€žstwo: blokuj niebezpieczne schematy (javascript:, data:,
+    // vbscript:, about:) Ă˘â‚¬â€ť WebView2 mÄ‚Ĺ‚gÄąâ€šby je wykonaĂ„â€ˇ w kontekÄąâ€şcie strony.
+    // file: jest dozwolony Ă˘â‚¬â€ť pliki lokalne otwierane przez asocjacje.
     let lower = value.to_lowercase();
     if let Some(scheme) = lower.split(':').next() {
         if lower.contains(':')

@@ -292,6 +292,20 @@ fn main() -> wry::Result<()> {
                 }
                 shared_loop.push_state();
             }
+            Event::UserEvent(UiEvent::VideoVariants { url, variants }) => {
+                if let Some(v) = shared_loop
+                    .videos
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|v| v.url == url)
+                {
+                    v.variants = variants;
+                }
+                shared_loop.push_state();
+            }
+            Event::UserEvent(UiEvent::HlsExt { id, fmp4 }) => {
+                shared_loop.downloads_mgr.resolve_hls_path(&shared_loop, id, fmp4);
+            }
             Event::UserEvent(UiEvent::VideoSize { url, size }) => {
                 if let Some(v) = shared_loop
                     .videos

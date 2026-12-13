@@ -2,7 +2,7 @@ use crate::adblock::Shield;
 use crate::database::{CredentialMeta, Db};
 use crate::downloads::{DownloadItem, DownloadUpdate, Manager};
 use crate::settings::Settings;
-use crate::video_detector::VideoItem;
+use crate::video_detector::{VideoItem, VideoVariant};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -21,7 +21,10 @@ pub const PANEL_WIDTH: u32 = 400;
 pub enum UiEvent {
     Download(DownloadUpdate),
     VideoQuality { url: String, quality: String },
+    VideoVariants { url: String, variants: Vec<VideoVariant> },
     VideoSize { url: String, size: Option<u64> },
+    /// HLS: format playlisty znany — wątek UI ustala finalną ścieżkę pliku.
+    HlsExt { id: u64, fmp4: bool },
     FiltersReady {
         css: String,
         count: usize,
@@ -353,23 +356,39 @@ impl BrowserShared {
                 url: url.clone(),
                 page,
                 quality: quality.clone(),
+                variants: Vec::new(),
                 size: None,
             });
         }
         self.push_state();
 
-        // Pobierz jakość dla HLS/DASH asynchronicznie.
-        if kind == "HLS" || kind == "DASH" {
+        // Pobierz warianty jakości HLS asynchronicznie (osobne playlisty
+        // na każdą rozdzielczość — do wyboru przy pobieraniu).
+        if kind == "HLS" {
             let client = self.http.clone();
             let proxy = self.proxy.clone();
             let url2 = url.clone();
-            let kind2 = kind.clone();
             self.rt.spawn(async move {
-                let quality = if kind2 == "HLS" {
-                    crate::video_detector::hls_quality(&client, &url2).await
-                } else {
-                    crate::video_detector::dash_quality(&client, &url2).await
-                };
+                let variants = crate::video_detector::hls_variants(&client, &url2).await;
+                if !variants.is_empty() {
+                    let labels: Vec<String> =
+                        variants.iter().map(|v| v.label.clone()).collect();
+                    let _ = proxy.send_event(UiEvent::VideoVariants {
+                        url: url2.clone(),
+                        variants,
+                    });
+                    let _ = proxy.send_event(UiEvent::VideoQuality {
+                        url: url2,
+                        quality: labels.join(", "),
+                    });
+                }
+            });
+        } else if kind == "DASH" {
+            let client = self.http.clone();
+            let proxy = self.proxy.clone();
+            let url2 = url.clone();
+            self.rt.spawn(async move {
+                let quality = crate::video_detector::dash_quality(&client, &url2).await;
                 if let Some(q) = quality {
                     let _ = proxy.send_event(UiEvent::VideoQuality { url: url2, quality: q });
                 }
@@ -1143,24 +1162,43 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             shared.push_state();
         }
         "video_download" => {
-            if let Some(id) = msg.value.and_then(|v| v.parse::<u64>().ok()) {
-                let video = shared.videos.borrow().iter().find(|v| v.id == id).cloned();
-                if let Some(v) = video {
-                    // MP4/WebM — plik wideo; HLS/DASH — playlist (.m3u8/.mpd),
-                    // legalnie dostępna jako zwykły plik tekstowy.
-                    let name = v
-                        .url
-                        .rsplit('/')
-                        .next()
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string());
-                    shared.downloads_mgr.begin_ex(
-                        shared,
-                        &v.url,
-                        name.as_deref(),
-                        None,
-                        if v.page.is_empty() { None } else { Some(v.page.clone()) },
-                    );
+            // Format: "<id>" lub "<id>:<idx>" (idx = wariant jakości HLS).
+            if let Some(raw) = msg.value {
+                let (id_str, variant_idx) = match raw.split_once(':') {
+                    Some((a, b)) => (a, b.parse::<usize>().ok()),
+                    None => (raw.as_str(), None),
+                };
+                if let Ok(id) = id_str.parse::<u64>() {
+                    let video = shared.videos.borrow().iter().find(|v| v.id == id).cloned();
+                    if let Some(v) = video {
+                        if let Some(idx) = variant_idx {
+                            if let Some(var) = v.variants.get(idx) {
+                                let name = format!("{}_{}.ts", var.label, v.id);
+                                shared.downloads_mgr.begin_hls(
+                                    shared,
+                                    &var.url,
+                                    Some(&name),
+                                    if v.page.is_empty() { None } else { Some(v.page.clone()) },
+                                );
+                                return;
+                            }
+                        }
+                        // MP4/WebM — plik wideo; HLS/DASH — playlist (.m3u8/.mpd),
+                        // legalnie dostępna jako zwykły plik tekstowy.
+                        let name = v
+                            .url
+                            .rsplit('/')
+                            .next()
+                            .filter(|s| !s.is_empty())
+                            .map(|s| s.to_string());
+                        shared.downloads_mgr.begin_ex(
+                            shared,
+                            &v.url,
+                            name.as_deref(),
+                            None,
+                            if v.page.is_empty() { None } else { Some(v.page.clone()) },
+                        );
+                    }
                 }
             }
         }

@@ -99,12 +99,16 @@ function renderVideos(){
   const body=list.length?list.map(v=>{
     const canDl=v.kind!=='MSE';
     const meta=[v.quality,fmtSize(v.size)].filter(Boolean).join(' · ');
+    // HLS z wariantami jakości — osobny przycisk na każdą rozdzielczość.
+    const dlBtns=(v.variants&&v.variants.length>1)
+      ? v.variants.map((vr,i)=>`<button ${canDl?'':'disabled'} title="${esc(vr.url)}" onclick="send('video_download','${v.id}:${i}')">${esc(vr.label)}</button>`).join('')
+      : `<button ${canDl?'':'disabled title="'+t('v_mse')+'"'} onclick="send('video_download','${v.id}')">${t('v_dl')}</button>`;
     return `<div class="item">
       <div class="r1"><span class="kind ${esc(v.kind)}">${esc(v.kind)}</span><span class="name" title="${esc(v.url)}">${esc(shortUrl(v.url))}</span></div>
       <div class="r2">${esc(v.page||'')}${meta?' · '+esc(meta):''}</div>
       <div class="r3"><span class="mini-btns"><button title="${t('v_copy_url')}" onclick="navigator.clipboard.writeText('${esc(v.url).replace(/'/g,"\\'")}')">${t('copy')}</button>
       ${v.page?`<button title="${t('v_open_page')}" onclick="send('new_tab','${esc(v.page).replace(/'/g,"\\'")}')">${t('open')}</button>`:''}
-      <button ${canDl?'':'disabled title="'+t('v_mse')+'"'} onclick="send('video_download','${v.id}')">${t('v_dl')}</button></span></div>
+      ${dlBtns}</span></div>
     </div>`;
   }).join(''):'<div class="empty">'+t('v_empty')+'</div>';
   return `<div class="phead"><div><h2>${t('video_detector')}</h2><div class="sub">${t('v_sub')}</div></div>
