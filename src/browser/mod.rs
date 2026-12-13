@@ -2,7 +2,6 @@ use crate::adblock::Shield;
 use crate::database::{CredentialMeta, Db};
 use crate::downloads::{DownloadItem, DownloadUpdate, Manager};
 use crate::settings::Settings;
-use crate::video_detector::{VideoItem, VideoVariant};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,11 +19,6 @@ pub const PANEL_WIDTH: u32 = 400;
 #[derive(Debug)]
 pub enum UiEvent {
     Download(DownloadUpdate),
-    VideoQuality { url: String, quality: String },
-    VideoVariants { url: String, variants: Vec<VideoVariant> },
-    VideoSize { url: String, size: Option<u64> },
-    /// HLS: format playlisty znany — wątek UI ustala finalną ścieżkę pliku.
-    HlsExt { id: u64, fmp4: bool },
     FiltersReady {
         css: String,
         count: usize,
@@ -44,12 +38,10 @@ pub enum UiEvent {
 pub struct UiMessage {
     pub action: String,
     pub value: Option<String>,
-    pub kind: Option<String>,
     pub url: Option<String>,
     pub origin: Option<String>,
     pub username: Option<String>,
     pub password: Option<String>,
-    pub quality: Option<String>,
 }
 
 /// Oczekujące potwierdzenie zapisu hasła (hasło tylko w pamięci, nie w bazie).
@@ -73,7 +65,6 @@ pub struct BrowserShared {
     pub active_tab: Cell<usize>,
     pub next_id: Cell<u64>,
     pub downloads: RefCell<Vec<DownloadItem>>,
-    pub videos: RefCell<Vec<VideoItem>>,
     pub chrome: RefCell<Option<WebView>>,
     pub panel: RefCell<Option<WebView>>,
     pub menu_wv: RefCell<Option<WebView>>,
@@ -114,7 +105,6 @@ struct StateView<'a> {
     tabs: Vec<TabView<'a>>,
     active_tab: u64,
     downloads: &'a [DownloadItem],
-    videos: &'a [VideoItem],
     history: Vec<crate::database::HistoryItem>,
     bookmarks: Vec<crate::database::Bookmark>,
     settings: &'a Settings,
@@ -164,7 +154,6 @@ impl BrowserShared {
         let json = {
             let tabs = self.tabs.borrow();
             let downloads = self.downloads.borrow();
-            let videos = self.videos.borrow();
             let settings = self.settings.borrow();
             let panel_section = self.panel_section.borrow();
             let active_idx = self.active_tab.get();
@@ -211,7 +200,6 @@ impl BrowserShared {
                 tabs: tab_views,
                 active_tab: active_id,
                 downloads: &downloads,
-                videos: &videos,
                 history,
                 bookmarks,
                 settings: &settings,
@@ -224,7 +212,7 @@ impl BrowserShared {
                 profiles,
             };
             let out = serde_json::to_string(&state)
-                .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[],\"videos\":[]}".to_string());
+                .unwrap_or_else(|_| "{\"tabs\":[],\"downloads\":[]}".to_string());
             crate::utils::ipc_log(&format!("[push_state] serialized len={}", out.len()));
             out
         };
@@ -335,78 +323,6 @@ impl BrowserShared {
     pub fn set_notice(self: &Rc<Self>, msg: &str) {
         *self.notice.borrow_mut() = Some(msg.to_string());
         self.push_state();
-    }
-
-    pub fn add_video(
-        self: &Rc<Self>,
-        kind: String,
-        url: String,
-        page: String,
-        quality: Option<String>,
-    ) {
-        {
-            let mut videos = self.videos.borrow_mut();
-            if videos.iter().any(|v| v.url == url) {
-                return;
-            }
-            let id = self.alloc_id();
-            videos.push(VideoItem {
-                id,
-                kind: kind.clone(),
-                url: url.clone(),
-                page,
-                quality: quality.clone(),
-                variants: Vec::new(),
-                size: None,
-            });
-        }
-        self.push_state();
-
-        // Pobierz warianty jakości HLS asynchronicznie (osobne playlisty
-        // na każdą rozdzielczość — do wyboru przy pobieraniu).
-        if kind == "HLS" {
-            let client = self.http.clone();
-            let proxy = self.proxy.clone();
-            let url2 = url.clone();
-            self.rt.spawn(async move {
-                let variants = crate::video_detector::hls_variants(&client, &url2).await;
-                if !variants.is_empty() {
-                    let labels: Vec<String> =
-                        variants.iter().map(|v| v.label.clone()).collect();
-                    let _ = proxy.send_event(UiEvent::VideoVariants {
-                        url: url2.clone(),
-                        variants,
-                    });
-                    let _ = proxy.send_event(UiEvent::VideoQuality {
-                        url: url2,
-                        quality: labels.join(", "),
-                    });
-                }
-            });
-        } else if kind == "DASH" {
-            let client = self.http.clone();
-            let proxy = self.proxy.clone();
-            let url2 = url.clone();
-            self.rt.spawn(async move {
-                let quality = crate::video_detector::dash_quality(&client, &url2).await;
-                if let Some(q) = quality {
-                    let _ = proxy.send_event(UiEvent::VideoQuality { url: url2, quality: q });
-                }
-            });
-        }
-
-        // Rozmiar pliku dla bezpośrednich plików wideo (HEAD).
-        if matches!(kind.as_str(), "MP4" | "WebM" | "Wideo") {
-            let client = self.http.clone();
-            let proxy = self.proxy.clone();
-            let url2 = url.clone();
-            self.rt.spawn(async move {
-                let size = probe_content_length(&client, &url2).await;
-                if size.is_some() {
-                    let _ = proxy.send_event(UiEvent::VideoSize { url: url2, size });
-                }
-            });
-        }
     }
 
     /// Czyści cookies, pamięć podręczną i inne dane przeglądania WebView2
@@ -721,7 +637,7 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             let _ = c.spawn();
         }
         "open_panel" => {
-            let section = msg.value.unwrap_or_else(|| "videos".to_string());
+            let section = msg.value.unwrap_or_else(|| "videos_dl".to_string());
             match section.as_str() {
                 "downloads" => {
                     let _ = shared.proxy.send_event(UiEvent::DownloadsTab);
@@ -732,7 +648,7 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
                 // Sekcje biblioteczne otwierają się jako pełne karty
                 // (tworzenie WebView2 w callbacku IPC się deadlockuje —
                 // delegujemy do pętli zdarzeń).
-                "history" | "bookmarks" | "passwords" | "shield" | "videos"
+                "history" | "bookmarks" | "passwords" | "shield"
                 | "videos_dl" | "extensions" | "help" => {
                     let _ = shared
                         .proxy
@@ -1157,51 +1073,6 @@ pub(crate) fn handle_ui_message(shared: &Rc<BrowserShared>, msg: UiMessage) {
             shared.downloads.borrow_mut().clear();
             shared.push_state();
         }
-        "clear_videos" => {
-            shared.videos.borrow_mut().clear();
-            shared.push_state();
-        }
-        "video_download" => {
-            // Format: "<id>" lub "<id>:<idx>" (idx = wariant jakości HLS).
-            if let Some(raw) = msg.value {
-                let (id_str, variant_idx) = match raw.split_once(':') {
-                    Some((a, b)) => (a, b.parse::<usize>().ok()),
-                    None => (raw.as_str(), None),
-                };
-                if let Ok(id) = id_str.parse::<u64>() {
-                    let video = shared.videos.borrow().iter().find(|v| v.id == id).cloned();
-                    if let Some(v) = video {
-                        if let Some(idx) = variant_idx {
-                            if let Some(var) = v.variants.get(idx) {
-                                let name = format!("{}_{}.ts", var.label, v.id);
-                                shared.downloads_mgr.begin_hls(
-                                    shared,
-                                    &var.url,
-                                    Some(&name),
-                                    if v.page.is_empty() { None } else { Some(v.page.clone()) },
-                                );
-                                return;
-                            }
-                        }
-                        // MP4/WebM — plik wideo; HLS/DASH — playlist (.m3u8/.mpd),
-                        // legalnie dostępna jako zwykły plik tekstowy.
-                        let name = v
-                            .url
-                            .rsplit('/')
-                            .next()
-                            .filter(|s| !s.is_empty())
-                            .map(|s| s.to_string());
-                        shared.downloads_mgr.begin_ex(
-                            shared,
-                            &v.url,
-                            name.as_deref(),
-                            None,
-                            if v.page.is_empty() { None } else { Some(v.page.clone()) },
-                        );
-                    }
-                }
-            }
-        }
         _ => {}
     }
 }
@@ -1262,22 +1133,6 @@ fn apply_setting(shared: &Rc<BrowserShared>, key: &str, value: &str) {
     shared.settings.borrow().save(&shared.db);
     shared.update_chrome_height();
     shared.push_state();
-}
-
-/// HEAD request → Content-Length (rozmiar pliku wideo, jeśli serwer go podaje).
-async fn probe_content_length(client: &reqwest::Client, url: &str) -> Option<u64> {
-    let resp = client
-        .head(url)
-        .timeout(Duration::from_secs(8))
-        .send()
-        .await
-        .ok()?;
-    resp.headers()
-        .get(reqwest::header::CONTENT_LENGTH)?
-        .to_str()
-        .ok()?
-        .parse()
-        .ok()
 }
 
 /// CREATE_NO_WINDOW — procesy konsolowe (reg.exe, cmd.exe) nie mrugają

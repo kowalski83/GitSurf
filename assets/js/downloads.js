@@ -1,4 +1,4 @@
-let state={downloads:[],videos:[],settings:{},notice:null};
+let state={downloads:[],settings:{},notice:null};
 const $=id=>document.getElementById(id);
 function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -39,20 +39,7 @@ function renderDownloads(){
   }).join(''):'<div class="empty">'+t('dl_empty2')+'</div>';
 }
 
-function renderVideos(){
-  const list=state.videos||[];
-  $('vList').innerHTML=list.length?list.map(v=>{
-    const canDl=v.kind==='MP4'||v.kind==='WebM'||v.kind==='Wideo';
-    return `<div class="v-item">
-      <div class="r1"><span class="kind ${esc(v.kind)}">${esc(v.kind)}</span><span class="name" title="${esc(v.url)}">${esc(shortUrl(v.url))}</span></div>
-      <div class="meta">${esc(v.page||'')} ${v.quality?'· '+t('v_quality')+': '+esc(v.quality):''}</div>
-      <div class="acts mini-btns"><button onclick="navigator.clipboard.writeText('${esc(v.url).replace(/'/g,"\\'")}')">${t('copy')}</button>
-      <button ${canDl?'':'disabled title="'+t('v_mse')+'"'} onclick="send('video_download','${v.id}')">${t('v_dl')}</button></div>
-    </div>`;
-  }).join(''):'<div class="empty">'+t('v_empty')+'</div>';
-}
-
-function render(){syncLang();applyTheme();renderDownloads();renderVideos()}
+function render(){syncLang();applyTheme();renderDownloads()}
 window.__gitsurfSetState=s=>{state=Object.assign(state,s||{});render()};
 syncLang();
 send('refresh_state');

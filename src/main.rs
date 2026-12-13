@@ -11,7 +11,6 @@ mod profiles;
 mod sessions;
 mod settings;
 mod utils;
-mod video_detector;
 
 use browser::{BrowserShared, UiEvent};
 use std::cell::{Cell, RefCell};
@@ -128,7 +127,6 @@ fn main() -> wry::Result<()> {
         active_tab: Cell::new(0),
         next_id: Cell::new(1),
         downloads: RefCell::new(Vec::new()),
-        videos: RefCell::new(Vec::new()),
         chrome: RefCell::new(None),
         panel: RefCell::new(None),
         menu_wv: RefCell::new(None),
@@ -140,7 +138,7 @@ fn main() -> wry::Result<()> {
         settings_tab_id: Cell::new(None),
         library_tab_id: Cell::new(None),
         panel_open: Cell::new(false),
-        panel_section: RefCell::new("videos".to_string()),
+        panel_section: RefCell::new("videos_dl".to_string()),
         notice: RefCell::new(None),
         shield,
         downloads_mgr: mgr,
@@ -278,42 +276,6 @@ fn main() -> wry::Result<()> {
                         }
                         let _ = c.spawn();
                     }
-                }
-                shared_loop.push_state();
-            }
-            Event::UserEvent(UiEvent::VideoQuality { url, quality }) => {
-                if let Some(v) = shared_loop
-                    .videos
-                    .borrow_mut()
-                    .iter_mut()
-                    .find(|v| v.url == url)
-                {
-                    v.quality = Some(quality);
-                }
-                shared_loop.push_state();
-            }
-            Event::UserEvent(UiEvent::VideoVariants { url, variants }) => {
-                if let Some(v) = shared_loop
-                    .videos
-                    .borrow_mut()
-                    .iter_mut()
-                    .find(|v| v.url == url)
-                {
-                    v.variants = variants;
-                }
-                shared_loop.push_state();
-            }
-            Event::UserEvent(UiEvent::HlsExt { id, fmp4 }) => {
-                shared_loop.downloads_mgr.resolve_hls_path(&shared_loop, id, fmp4);
-            }
-            Event::UserEvent(UiEvent::VideoSize { url, size }) => {
-                if let Some(v) = shared_loop
-                    .videos
-                    .borrow_mut()
-                    .iter_mut()
-                    .find(|v| v.url == url)
-                {
-                    v.size = size;
                 }
                 shared_loop.push_state();
             }

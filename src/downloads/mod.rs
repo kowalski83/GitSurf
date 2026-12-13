@@ -44,9 +44,6 @@ pub struct Manager {
     pub runtime: tokio::runtime::Runtime,
     pub client: reqwest::Client,
     controls: Arc<Mutex<HashMap<u64, Arc<Control>>>>,
-    /// Oczekujące ścieżki plików HLS — wątek UI odsyła finalny PathBuf
-    /// po dopasowaniu rozszerzenia (.ts/.mp4).
-    hls_paths: Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<PathBuf>>>>,
 }
 
 impl Manager {
@@ -58,7 +55,6 @@ impl Manager {
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
             controls: Arc::new(Mutex::new(HashMap::new())),
-            hls_paths: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -223,135 +219,6 @@ impl Manager {
         }
         shared.push_state();
         Some(dest)
-    }
-
-    /// Pobiera film HLS (playlistę medialną) segment po segmencie do
-    /// jednego pliku .ts (lub .mp4 dla fMP4). `playlist_url` to URL
-    /// konkretnej jakości z wariantów master playlisty.
-    pub fn begin_hls(
-        self: &Arc<Self>,
-        shared: &Rc<BrowserShared>,
-        playlist_url: &str,
-        suggested_name: Option<&str>,
-        referer: Option<String>,
-    ) -> u64 {
-        let item_id = shared.alloc_id();
-        let dir_setting = shared.settings.borrow().download_dir.clone();
-        let dir = if dir_setting.trim().is_empty() {
-            default_downloads_dir()
-        } else {
-            PathBuf::from(&dir_setting)
-        };
-        let _ = std::fs::create_dir_all(&dir);
-
-        let name = suggested_name
-            .map(sanitize_filename)
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "wideo.ts".to_string());
-        let dest = unique_path(&dir, &name);
-
-        {
-            let mut dl = shared.downloads.borrow_mut();
-            dl.push(DownloadItem {
-                id: item_id,
-                name,
-                url: playlist_url.to_string(),
-                path: dest.to_string_lossy().to_string(),
-                status: "pobieranie".to_string(),
-                total: None,
-                downloaded: 0,
-                speed: 0,
-                error: None,
-                native: false,
-            });
-        }
-        shared.push_state();
-
-        let control = Arc::new(Control {
-            paused: AtomicBool::new(false),
-            cancel: AtomicBool::new(false),
-        });
-        self.controls.lock().unwrap().insert(item_id, control.clone());
-
-        // Ścieżka finalna zostanie ustalona na wątku UI (ext .ts/.mp4
-        // zależy od formatu playlisty — fMP4 vs TS).
-        let (tx, rx) = tokio::sync::oneshot::channel::<PathBuf>();
-        self.hls_paths.lock().unwrap().insert(item_id, tx);
-
-        let client = self.client.clone();
-        let proxy = shared.proxy.clone();
-        let controls = self.controls.clone();
-        let waiters = self.hls_paths.clone();
-        let playlist_url = playlist_url.to_string();
-
-        self.runtime.spawn(async move {
-            let result = run_hls_download(
-                client,
-                control.clone(),
-                proxy.clone(),
-                waiters,
-                item_id,
-                playlist_url,
-                referer,
-                rx,
-            )
-            .await;
-            controls.lock().unwrap().remove(&item_id);
-            match result {
-                Ok(downloaded) => send_update(
-                    &proxy, item_id, "ukończono", None, downloaded, 0, None,
-                ),
-                Err((DownloadError::Canceled, downloaded, _)) => send_update(
-                    &proxy, item_id, "anulowane", None, downloaded, 0, None,
-                ),
-                Err((DownloadError::Failed(msg), downloaded, _)) => send_update(
-                    &proxy, item_id, "błąd", None, downloaded, 0, Some(msg),
-                ),
-            }
-        });
-
-        item_id
-    }
-
-    /// Obsługa UiEvent::HlsExt na wątku UI: dopasowuje rozszerzenie pliku
-    /// (.mp4 dla fMP4, .ts dla MPEG-TS) i odsyła finalną ścieżkę do taska.
-    pub fn resolve_hls_path(
-        &self,
-        shared: &Rc<BrowserShared>,
-        id: u64,
-        fmp4: bool,
-    ) {
-        let sender = self.hls_paths.lock().unwrap().remove(&id);
-        let Some(sender) = sender else { return };
-        let new_path = {
-            let mut dl = shared.downloads.borrow_mut();
-            if let Some(item) = dl.iter_mut().find(|d| d.id == id) {
-                let cur = PathBuf::from(&item.path);
-                let is_mp4 = cur.extension().map(|e| e == "mp4").unwrap_or(false);
-                if fmp4 != is_mp4 {
-                    let stem = cur
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "wideo".to_string());
-                    let dir = cur.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-                    let new_name = if fmp4 {
-                        format!("{stem}.mp4")
-                    } else {
-                        format!("{stem}.ts")
-                    };
-                    let p = unique_path(&dir, &new_name);
-                    item.name = new_name;
-                    item.path = p.to_string_lossy().to_string();
-                    p
-                } else {
-                    cur
-                }
-            } else {
-                PathBuf::new()
-            }
-        };
-        shared.push_state();
-        let _ = sender.send(new_path);
     }
 
     /// Zakończenie natywnego pobierania WebView2 (download_completed_handler).
@@ -584,113 +451,6 @@ async fn run_download(
         ));
     }
     Ok((downloaded, total))
-}
-
-/// Pobiera wszystkie segmenty playlisty HLS do jednego pliku.
-/// Zwraca łączną liczbę pobranych bajtów.
-async fn run_hls_download(
-    client: reqwest::Client,
-    control: Arc<Control>,
-    proxy: tao::event_loop::EventLoopProxy<UiEvent>,
-    waiters: Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<PathBuf>>>>,
-    id: u64,
-    playlist_url: String,
-    referer: Option<String>,
-    path_rx: tokio::sync::oneshot::Receiver<PathBuf>,
-) -> Result<u64, (DownloadError, u64, Option<u64>)> {
-    let mut downloaded: u64 = 0;
-    macro_rules! fail {
-        ($e:expr) => {{
-            waiters.lock().unwrap().remove(&id);
-            return Err(($e, downloaded, None))
-        }};
-    }
-
-    let media = match crate::video_detector::hls_media_info(&client, &playlist_url).await {
-        Ok(m) => m,
-        Err(e) => fail!(DownloadError::Failed(e)),
-    };
-    if media.encrypted {
-        fail!(DownloadError::Failed(
-            "HLS szyfrowany (EXT-X-KEY) — pobieranie nieobsługiwane".to_string(),
-        ));
-    }
-
-    // Poproś wątek UI o finalną ścieżkę (odpowiednie rozszerzenie).
-    let _ = proxy.send_event(UiEvent::HlsExt { id, fmp4: media.fmp4 });
-    let dest = match path_rx.await {
-        Ok(p) => p,
-        Err(_) => fail!(DownloadError::Failed("Utracono ścieżkę pliku".to_string())),
-    };
-
-    let mut file = match tokio::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&dest)
-        .await
-    {
-        Ok(f) => f,
-        Err(e) => fail!(DownloadError::Failed(format!("Plik: {e}"))),
-    };
-
-    let total_segments = media.segments.len();
-    for (idx, seg_url) in media.segments.iter().enumerate() {
-        if control.cancel.load(Ordering::Relaxed) {
-            fail!(DownloadError::Canceled);
-        }
-        while control.paused.load(Ordering::Relaxed) {
-            if control.cancel.load(Ordering::Relaxed) {
-                fail!(DownloadError::Canceled);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-        }
-
-        let mut req = client
-            .get(seg_url)
-            .header(
-                reqwest::header::USER_AGENT,
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            );
-        if let Some(r) = &referer {
-            req = req.header(reqwest::header::REFERER, r.clone());
-        }
-        let response = match req.send().await {
-            Ok(r) => r,
-            Err(e) => fail!(DownloadError::Failed(format!("Segment {}/{}: {e}", idx + 1, total_segments))),
-        };
-        if !response.status().is_success() {
-            fail!(DownloadError::Failed(format!(
-                "Segment {}/{}: HTTP {}",
-                idx + 1,
-                total_segments,
-                response.status()
-            )));
-        }
-        let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            if control.cancel.load(Ordering::Relaxed) {
-                fail!(DownloadError::Canceled);
-            }
-            let chunk = match chunk {
-                Ok(c) => c,
-                Err(e) => fail!(DownloadError::Failed(format!("Odczyt: {e}"))),
-            };
-            if let Err(e) = file.write_all(&chunk).await {
-                fail!(DownloadError::Failed(format!("Zapis: {e}")));
-            }
-            downloaded += chunk.len() as u64;
-        }
-        send_update(&proxy, id, "pobieranie", None, downloaded, 0, None);
-    }
-    file.flush().await.ok();
-    drop(file);
-
-    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-    if size == 0 {
-        fail!(DownloadError::Failed("Pusty plik po pobraniu".to_string()));
-    }
-    Ok(downloaded)
 }
 
 fn send_update(

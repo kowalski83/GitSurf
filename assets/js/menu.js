@@ -29,7 +29,6 @@ function renderMenu(){
     head(t('security')),
     mi('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>','GitSurf Shield',`${act('open_panel','shield')};${close}`),
     mi('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>',t('extensions'),`${act('open_panel','extensions')};${close}`),
-    mi('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M10 2h4"/>',t('video_detector'),`${act('open_panel','videos')};${close}`),
     mi('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>',t('settings'),`${act('open_panel','settings')};${close}`),
     '<div class="mi-sep"></div>',
     head(t('info')),

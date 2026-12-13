@@ -1,5 +1,4 @@
 use crate::browser::BrowserShared;
-use crate::video_detector;
 use std::rc::Rc;
 use tao::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebView, WebViewBuilder};
@@ -209,7 +208,7 @@ impl BrowserShared {
                     let tabs = self.tabs.borrow();
                     if let Some(tab) = tabs.iter().find(|t| t.id == id) {
                         let s = serde_json::to_string(&section)
-                            .unwrap_or_else(|_| "\"videos\"".into());
+                            .unwrap_or_else(|_| "\"videos_dl\"".into());
                         let _ = tab.webview.evaluate_script(&format!(
                             "window.__gitsurfSetSection&&window.__gitsurfSetSection({s})"
                         ));
@@ -255,7 +254,6 @@ impl BrowserShared {
             "bookmarks" => "ZakĂ„Ä…Ă˘â‚¬Ĺˇadki",
             "passwords" => "HasĂ„Ä…Ă˘â‚¬Ĺˇa",
             "shield" => "GitSurf Shield",
-            "videos" => "Video Detector",
             "videos_dl" => "Pobrane filmy",
             "extensions" => "Rozszerzenia",
             "help" => "Pomoc",
@@ -352,29 +350,11 @@ impl BrowserShared {
 
         let mut builder = WebViewBuilder::new_with_web_context(&mut web_ctx)
             .with_bounds(bounds)
-            // Video Detector w KAĹ»DYM framie â€” playery osadzane w iframe
-            // (vider.info, webshark i podobne) ĹĽyjÄ… poza dokumentem gĹ‚Ăłwnym.
-            .with_initialization_script_for_main_only(
-                video_detector::SCAN_JS.to_string(),
-                false,
-            )
             .with_initialization_script(init_script)
             .with_ipc_handler(move |request| {
                 if let Ok(msg) = serde_json::from_str::<crate::browser::UiMessage>(request.body()) {
                     let action = msg.action.clone();
                     match action.as_str() {
-                        "video" => {
-                            if let (Some(kind), Some(url)) = (msg.kind, msg.url) {
-                                let page = shared_ipc
-                                    .tabs
-                                    .borrow()
-                                    .iter()
-                                    .find(|t| t.id == tab_id)
-                                    .map(|t| t.url.clone())
-                                    .unwrap_or_default();
-                                shared_ipc.add_video(kind, url, page, msg.quality);
-                            }
-                        }
                         "favicon" => {
                             if let Some(url) = msg.url {
                                 if let Some(tab) = shared_ipc
@@ -838,7 +818,7 @@ impl BrowserShared {
                 Some(s) => *self.panel_section.borrow_mut() = s,
                 None => {
                     if self.panel_section.borrow().as_str() == "about" {
-                        *self.panel_section.borrow_mut() = "videos".to_string();
+                        *self.panel_section.borrow_mut() = "videos_dl".to_string();
                     }
                 }
             }

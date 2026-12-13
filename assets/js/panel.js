@@ -13,7 +13,6 @@ function applyTheme(){
 }
 const ICONS={
  downloads:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/></svg>',
- videos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3V9z"/></svg>',
  history:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
  bookmarks:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg>',
  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1m0-14.2l-2.1 2.1m-10 10l-2.1 2.1"/></svg>',
@@ -24,7 +23,7 @@ const ICONS={
  passwords:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>',
  help:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .3c0 1.7-2.5 2-2.5 3.7"/><path d="M12 17h.01"/></svg>'
 };
-const SECTIONS=[['videos','video_detector'],['videos_dl','videos_dl'],['history','history'],['bookmarks','bookmarks'],['passwords','passwords'],['shield','shield'],['settings','settings'],['extensions','extensions'],['about','about'],['help','help']];
+const SECTIONS=[['videos_dl','videos_dl'],['history','history'],['bookmarks','bookmarks'],['passwords','passwords'],['shield','shield'],['settings','settings'],['extensions','extensions'],['about','about'],['help','help']];
 
 function send(action,value){window.ipc.postMessage(JSON.stringify({action,value:value==null?null:String(value)}))}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -38,7 +37,7 @@ function hostOf(u){try{return new URL(u).hostname}catch(e){return u}}
 function renderNav(){
   const navSecs=FORCED?SECTIONS.filter(s=>s[0]!=='settings'):SECTIONS;
   $('pnav').innerHTML=navSecs.map(([id,label])=>{
-    const cnt=id==='downloads'?state.downloads.length:id==='videos'?state.videos.length:id==='videos_dl'?state.downloads.filter(d=>VIDEO_EXT.test(d.name)||VIDEO_EXT.test(d.url)).length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
+    const cnt=id==='downloads'?state.downloads.length:id==='videos_dl'?state.downloads.filter(d=>VIDEO_EXT.test(d.name)||VIDEO_EXT.test(d.url)).length:id==='history'?state.history.length:id==='bookmarks'?state.bookmarks.length:0;
     return `<button class="${section===id?'active':''}" data-sec="${id}">${ICONS[id]}${t(label)}${cnt?`<span class="cnt">${cnt}</span>`:''}</button>`;
   }).join('');
   $('pnav').querySelectorAll('button[data-sec]').forEach(b=>b.addEventListener('click',()=>{
@@ -92,27 +91,6 @@ function renderDownloads(){
   }).join(''):'<div class="empty">'+t('dl_empty')+'</div>';
   return `<div class="phead"><div><h2>${t('dl_title')}</h2><div class="sub">${esc(state.settings.download_dir||'')}</div></div>
     <div class="pactions"><button class="btn small" onclick="send('pick_download_dir')">${t('dl_folder')}</button><button class="btn small" onclick="send('open_downloads_folder')">${t('open')}</button><button class="btn small" onclick="send('clear_downloads')">${t('clear')}</button></div></div>${noticeHtml()}${body}`;
-}
-
-function renderVideos(){
-  const list=state.videos.slice().reverse();
-  const body=list.length?list.map(v=>{
-    const canDl=v.kind!=='MSE';
-    const meta=[v.quality,fmtSize(v.size)].filter(Boolean).join(' · ');
-    // HLS z wariantami jakości — osobny przycisk na każdą rozdzielczość.
-    const dlBtns=(v.variants&&v.variants.length>1)
-      ? v.variants.map((vr,i)=>`<button ${canDl?'':'disabled'} title="${esc(vr.url)}" onclick="send('video_download','${v.id}:${i}')">${esc(vr.label)}</button>`).join('')
-      : `<button ${canDl?'':'disabled title="'+t('v_mse')+'"'} onclick="send('video_download','${v.id}')">${t('v_dl')}</button>`;
-    return `<div class="item">
-      <div class="r1"><span class="kind ${esc(v.kind)}">${esc(v.kind)}</span><span class="name" title="${esc(v.url)}">${esc(shortUrl(v.url))}</span></div>
-      <div class="r2">${esc(v.page||'')}${meta?' · '+esc(meta):''}</div>
-      <div class="r3"><span class="mini-btns"><button title="${t('v_copy_url')}" onclick="navigator.clipboard.writeText('${esc(v.url).replace(/'/g,"\\'")}')">${t('copy')}</button>
-      ${v.page?`<button title="${t('v_open_page')}" onclick="send('new_tab','${esc(v.page).replace(/'/g,"\\'")}')">${t('open')}</button>`:''}
-      ${dlBtns}</span></div>
-    </div>`;
-  }).join(''):'<div class="empty">'+t('v_empty')+'</div>';
-  return `<div class="phead"><div><h2>${t('video_detector')}</h2><div class="sub">${t('v_sub')}</div></div>
-    <div class="pactions"><button class="btn small" onclick="send('clear_videos')">${t('clear')}</button></div></div>${noticeHtml()}${body}`;
 }
 
 function renderVideosDl(){
@@ -324,7 +302,6 @@ function renderMenu(){
     menuHead(t('security')),
     menuItem('<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>','GitSurf Shield',act('open_panel','shield')),
     menuItem('<path d="M14 7l3 3-8 8H6v-3l8-8z"/><path d="M12 5l7 7"/>',t('extensions'),act('open_panel','extensions')),
-    menuItem('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M10 2h4"/>',t('video_detector'),act('open_panel','videos')),
     menuItem('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>',t('settings'),`${act('open_panel','settings')};${close}`),
     '<div class="mi-sep"></div>',
     menuHead(t('info')),
@@ -340,14 +317,13 @@ function render(){
   }
   applyTheme();
   if(!FORCED&&state.panel_section&&state.panel_section!==section){section=state.panel_section}
-  if(section==='downloads')section='videos';
+  if(section==='downloads'||section==='videos')section='videos_dl';
   document.body.classList.toggle('about-mode',section==='about'&&!FORCED);
   document.body.classList.toggle('menu-mode',section==='menu');
   renderNav();
   const body=$('pbody');
   if(section==='menu')body.innerHTML=renderMenu();
   else if(section==='downloads')body.innerHTML=renderDownloads();
-  else if(section==='videos')body.innerHTML=renderVideos();
   else if(section==='videos_dl')body.innerHTML=renderVideosDl();
   else if(section==='shield')body.innerHTML=renderShield();
   else if(section==='history')body.innerHTML=renderHistory();
