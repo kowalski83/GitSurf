@@ -340,7 +340,7 @@ function applyStatic(){
 // Tłumaczenie dat: pl-PL / en-US / de-DE.
 function dateLocale(){return {pl:'pl-PL',en:'en-US',de:'de-DE'}[_lang]||'pl-PL'}
 // --- mapowanie stringów generowanych po stronie Rust ---
-const TAB_TITLES={'Pobrane pliki':'tab_downloads','Ustawienia':'tab_settings','Historia':'tab_history','Zakładki':'tab_bookmarks','Hasła':'tab_passwords','GitSurf Shield':'tab_shield','Rozszerzenia':'tab_extensions','Video Detector':'tab_videos','Pobrane filmy':'tab_videos_dl','Pomoc':'tab_help','O programie':'tab_about','Biblioteka':'tab_library'};
+const TAB_TITLES={'Pobrane pliki':'tab_downloads','Ustawienia':'tab_settings','Historia':'tab_history','Zakładki':'tab_bookmarks','Hasła':'tab_passwords','GitSurf Shield':'tab_shield','Rozszerzenia':'tab_extensions','Pobrane filmy':'tab_videos_dl','Pomoc':'tab_help','O programie':'tab_about','Biblioteka':'tab_library'};
 function trTitle(s){return TAB_TITLES[s]?t(TAB_TITLES[s]):s}
 const NOTICE_MAP=[
   ['Przywrócono: ','n_restored'],['Wyeksportowano zakładki (HTML)','n_bm_export'],['Ustawienia wyeksportowane','n_set_export'],
