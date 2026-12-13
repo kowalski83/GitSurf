@@ -10,3 +10,8 @@ msix/gitsurf.exe
 
 gitsurf_*.log
 screen.png
+
+# Lokalne pliki dystrybucji (nie do repo)
+/local/
+store/
+msix/
