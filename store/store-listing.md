@@ -15,10 +15,10 @@ Tile'e MSIX (Square44/150/310, Wide310x150, SplashScreen) są już w `msix/asset
 ## Krótki opis (≤250 znaków)
 
 **EN:**
-> GitSurf Browser — fast, privacy-first browser built in Rust. Built-in ad & tracker blocker, video detector, download manager, bookmarks, history and encrypted password vault. Lightweight, fast, no telemetry.
+> GitSurf Browser — fast, privacy-first browser built in Rust. Built-in ad & tracker blocker, video detector, download manager, bookmarks, history and encrypted password vault. Lightweight, fast. Does not collect or use personal data — no telemetry, no accounts.
 
 **PL:**
-> GitSurf Browser — szybka, dbająca o prywatność przeglądarka napisana w Rust. Wbudowany bloker reklam i trackerów, detektor wideo, menedżer pobierania, zakładki, historia i szyfrowany sejf haseł. Lekka, szybka, bez telemetrii.
+> GitSurf Browser — szybka, dbająca o prywatność przeglądarka napisana w Rust. Wbudowany bloker reklam i trackerów, detektor wideo, menedżer pobierania, zakładki, historia i szyfrowany sejf haseł. Lekka, szybka. Nie zbiera ani nie wykorzystuje danych osobowych — bez telemetrii, bez kont.
 
 ## Pełny opis
 
@@ -31,11 +31,11 @@ Tile'e MSIX (Square44/150/310, Wide310x150, SplashScreen) są już w `msix/asset
 >
 > **Download Manager** — pause, resume, retry and cancel downloads with progress, speed and ETA. Native WebView2 downloads keep your cookies and sessions.
 >
-> **Password Manager** — passwords encrypted with Windows DPAPI, autofill on known sites, import from Chromium browsers.
+> **Password Manager** — passwords encrypted with Windows DPAPI, stored only on your PC. Autofill on known sites, import from Chromium browsers.
 >
 > **More:** bookmarks with folders, full history search, browser profiles, session restore, private windows, 3 UI languages (PL/EN/DE), accent colors, startup options.
 >
-> Fast, minimal, no telemetry. Your data stays on your PC.
+> Fast, minimal. Does not collect or use personal data — no telemetry, no accounts, no analytics. Your data stays on your PC.
 
 **PL:**
 > GitSurf Browser to lekka, dbająca o prywatność przeglądarka internetowa napisana w Rust na silniku Microsoft Edge WebView2.
@@ -46,11 +46,11 @@ Tile'e MSIX (Square44/150/310, Wide310x150, SplashScreen) są już w `msix/asset
 >
 > **Menedżer pobierania** — pauza, wznowienie, ponawianie i anulowanie pobierań z postępem, prędkością i ETA. Natywne pobierania WebView2 zachowują cookies i sesje.
 >
-> **Menedżer haseł** — hasła szyfrowane Windows DPAPI, autouzupełnianie na znanych stronach, import z przeglądarek Chromium.
+> **Menedżer haseł** — hasła szyfrowane Windows DPAPI, przechowywane wyłącznie na Twoim komputerze. Autouzupełnianie na znanych stronach, import z przeglądarek Chromium.
 >
 > **Więcej:** zakładki z folderami, wyszukiwanie historii, profile przeglądarki, przywracanie sesji, okna prywatne, 3 języki interfejsu (PL/EN/DE), kolory akcentu, opcje autostartu.
 >
-> Szybka, minimalistyczna, bez telemetrii. Twoje dane zostają na Twoim komputerze.
+> Szybka, minimalistyczna. Nie zbiera ani nie wykorzystuje danych osobowych — bez telemetrii, bez kont, bez analityki. Twoje dane zostają na Twoim komputerze.
 
 ## Słowa kluczowe (keywords, max ~30)
 
@@ -64,8 +64,8 @@ browser, web browser, privacy, ad blocker, video downloader, download manager, p
 
 ## Uwagi do deklaracji prywatności (Partner Center)
 
-- Aplikacja **nie zbiera danych użytkownika** — brak konta, brak telemetrii, brak analytics.
-- Dane (historia, zakładki, hasła) przechowywane **lokalnie** w `%APPDATA%\GitSurf\gitsurf.db`.
-- Hasła szyfrowane Windows DPAPI — nie są wysyłane nigdzie.
+- Aplikacja **nie zbiera ani nie wykorzystuje danych osobowych** — brak konta, brak telemetrii, brak analytics, brak śledzenia.
+- Dane (historia, zakładki, sesje, ustawienia) przechowywane **lokalnie** w `%APPDATA%\GitSurf\gitsurf.db` — zwykły plik SQLite, **niezaszyfrowany** (jak w większości przeglądarek; dostęp wymaga uprawnień do konta użytkownika).
+- **Hasła** szyfrowane Windows DPAPI (kolumna `password_blob`) — nie są wysyłane nigdzie i nie są czytelne jako plaintext w bazie.
 - Filtry Shield pobierane z publicznych list (EasyList) — standardowe GET, bez danych osobowych.
 - W polu „Data usage" deklaruj: **brak zbieranych danych** (no data collected) — najbezpieczniejsza opcja dla Store.
