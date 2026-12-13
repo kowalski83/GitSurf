@@ -2,6 +2,8 @@
 
 Natywna przeglądarka internetowa na Windows. Silnikiem stron jest Microsoft Edge WebView2 (przez `wry`), interfejs to lokalne HTML/CSS/JS w kilku WebView2 (pasek narzędzi + panel boczny + menu). Logika w Rust, dane w SQLite.
 
+**Deweloper:** [GitFun.pl](https://gitfun.pl) · **Wsparcie:** kontakt@gitfun.pl
+
 ## Wymagania Windows
 - Windows 10/11
 - Microsoft Edge WebView2 Runtime (standard w Windows 11)
@@ -41,10 +43,9 @@ iscc installer.iss
 - **Karty** — wiele WebView2, dodawanie/zamykanie/przełączanie/przypinanie, zmiana kolejności (przeciągnij), tytuły, favikony, wskaźnik ładowania, Ctrl+T/W/L/R/N, **Ctrl+Shift+T** (przywróć), **Ctrl+Tab / Ctrl+Shift+Tab** (następna/poprzednia) — skróty działają zarówno w pasku narzędzi, jak i na stronach.
 - **Nawigacja** — wstecz/dalej/odśwież, strona główna (konfigurowalna), wskaźnik HTTPS, kopiowanie adresu, wyszukiwarki Google/Bing/DuckDuckGo.
 - **Nowe okno** — osobny proces `gitsurf.exe`.
-- **Menu ☰** — Nowa karta, Nowe okno, Pobrane pliki, Pobrane filmy, Video Detector, Historia, Zakładki, Hasła, GitSurf Shield, Rozszerzenia, Ustawienia, O programie.
-- **Download Manager** — pobrania inicjowane ze stron robi **sam WebView2** (natywnie, z cookies sesji, redirectami i podpisanymi URL-e CDN — linki wymagające logowania działają), z zapisem do folderu GitSurf i statusami w UI; pobrania z Video Detectora idą przez własny downloader (reqwest+tokio): nazwa, rozmiar, typ, pasek postępu, prędkość, pauza/wznowienie (HTTP Range), anulowanie, ponawianie, wybór folderu, otwieranie pliku/folderu, opcja auto-otwierania po pobraniu. Pliki lądują w `%USERPROFILE%\Downloads\GitSurf`. Wykrywanie strony HTML zwróconej zamiast pliku i pustych plików (błąd z wyjaśnieniem zamiast fałszywego „ukończono”).
+- **Menu ☰** — Nowa karta, Nowe okno, Pobrane pliki, Pobrane filmy, Historia, Zakładki, Hasła, GitSurf Shield, Rozszerzenia, Ustawienia, O programie.
+- **Download Manager** — pobrania inicjowane ze stron robi **sam WebView2** (natywnie, z cookies sesji, redirectami i podpisanymi URL-e CDN — linki wymagające logowania działają), z zapisem do folderu GitSurf i statusami w UI: nazwa, rozmiar, typ, pasek postępu, prędkość, pauza/wznowienie (HTTP Range), anulowanie, ponawianie, wybór folderu, otwieranie pliku/folderu, opcja auto-otwierania po pobraniu. Pliki lądują w `%USERPROFILE%\Downloads\GitSurf`. Wykrywanie strony HTML zwróconej zamiast pliku i pustych plików (błąd z wyjaśnieniem zamiast fałszywego „ukończono”).
 - **Pobrane filmy** — filtr pobrań po rozszerzeniach wideo (MP4/WebM/MKV/AVI/MOV/HLS/DASH).
-- **Video Detector** — skanowanie DOM i `performance` resources: MP4, WebM, HLS (.m3u8), DASH (.mpd), strumienie MSE (blob:); jakość HLS/DASH pobierana z playlist, rozmiar plików MP4/WebM przez HEAD; pobieranie plików wideo i playlist HLS/DASH (jako pliki tekstowe).
 - **Historia** — SQLite (`%APPDATA%\GitSurf\gitsurf.db`): URL, tytuł, data/godzina, favicon; deduplikacja kolejnych wpisów; wyszukiwanie, filtrowanie po dacie (dzisiaj/tydzień/miesiąc), usuwanie wpisów, czyszczenie. Zapisywana przy każdym załadowaniu strony (wyłączane w Ustawieniach).
 - **Zakładki** — gwiazdka ★ w pasku adresu (dodaj/usuń, stan zapisu), pasek zakładek pod adresem (włączany w Ustawieniach), panel z favicon/datą dodania/folderem, wyszukiwanie, edycja tytułu i folderu, grupowanie, zmiana kolejności (↑↓), usuwanie, import (Netscape HTML / JSON) i **eksport HTML**.
 - **Sesja** — automatyczny zapis otwartych kart (URL, tytuł, przypięcie, kolejność, aktywna) do SQLite `browser_sessions`/`session_tabs` — throttlowany co ~2 s i przy każdej zmianie, oraz natychmiast przy zamykaniu. Przy starcie odtwarza wszystkie karty jako prawdziwe WebView2 (ustawienie „Przywracaj poprzednią sesję”). Opcja pytania przed zamknięciem wielu kart.
@@ -60,7 +61,6 @@ iscc installer.iss
 ## Ograniczenia (uczciwie)
 - **Składnia ABP to podzbiór** — obsługiwane są reguły blokujące/wyjątkowe z podstawowymi opcjami; reguły z opcjami takimi jak `$replace`, `$csp=`, `$webrtc`, `$method`, `$to`/`$from` są pomijane (nie nadmiernie blokują). Detekcja third-party opiera się na nagłówku Referer (przybliżenie).
 - **Rozszerzenia Chrome/Edge** — WebView2 ich nie obsługuje (panel Rozszerzenia informuje o tym).
-- **Pobieranie HLS/DASH** — pobierany jest plik playlisty (.m3u8/.mpd), nie scalony film; do pełnego pobrania strumienia potrzebny jest zewnętrzny ffmpeg.
 - **Pauza pobierania** — serwer musi obsługiwać HTTP Range; w przeciwnym razie wznowienie zaczyna od nowa.
 - **Autouzupełnianie haseł** — przy wielu kontach na jednej domenie wypełniane jest ostatnio używane; wybór konta odbywa się w panelu Hasła. Logowania nie są gwarantowane na stronach unieważniających sesję (np. część banków).
 - **Eksport haseł** — plik JSON zawiera hasła w postaci jawnej (za potwierdzeniem); trzymaj go bezpiecznie.
@@ -75,9 +75,8 @@ src/
   browser/mod.rs     — stan współdzielony, IPC, push_state
   browser/tabs/      — karty WebView2, skróty, nawigacja
   downloads/         — menedżer pobierania (tokio/reqwest)
-  video_detector/    — skrypt skanujący + jakość HLS/DASH
   adblock/           — GitSurf Shield (filtry CSS + sieciowe, net_win.rs = WebView2 COM)
-  history/ bookmarks/ settings/ database/ utils/
+  history/ bookmarks/ settings/ database/ utils/ profiles.rs
   passwords/         — DPAPI, wykrywanie logowania, autouzupełnianie, import z przeglądarek (browser_import.rs)
   sessions/          — zapis/odczyt sesji kart
 assets/

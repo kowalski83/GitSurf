@@ -50,7 +50,7 @@ pl:{
 'ext_title':'Rozszerzenia','ext_sub':'WebView2',
 'ext_body':'<b>Microsoft Edge WebView2</b> nie obsługuje rozszerzeń Chrome/Edge (.crx/.zip).<br><br>Zamiast rozszerzeń GitSurf ma wbudowane moduły:<br>· <b>GitSurf Shield</b> — blokada popupów i filtrów kosmetycznych<br>· <b>Download Manager</b> — postęp, pauza, wznowienie, anulowanie<br><br>Pełna blokada żądań sieciowych (EasyList network rules) wymaga natywnego API <code>WebResourceRequested</code>, niedostępnego przez wry 0.53.',
 // --- o programie ---
-'about_ver':'wersja 0.4.2 · Rust + WebView2','about_close':'Zamknij',
+'about_ver':'wersja 0.4.2 · Rust + WebView2','about_close':'Zamknij','coffee':'Postaw kawę','coffee_sub':'Wsparcie dla GitSurf Browser',
 // --- pomoc ---
 'help_title':'Pomoc','help_sub':'GitSurf Browser 0.4.2','help_keys':'Skróty klawiszowe',
 'help_keys_desc':'Ctrl+T nowa karta · Ctrl+W zamknij kartę · Ctrl+L adres · Ctrl+R odśwież · Ctrl+N nowa karta · Ctrl+Shift+T przywróć kartę · Ctrl+Tab / Ctrl+Shift+Tab następna/poprzednia karta',
@@ -158,7 +158,7 @@ en:{
 'pw_new_user':'New username:','pw_copied':'Copied ✓',
 'ext_title':'Extensions','ext_sub':'WebView2',
 'ext_body':'<b>Microsoft Edge WebView2</b> does not support Chrome/Edge extensions (.crx/.zip).<br><br>Instead of extensions, GitSurf has built-in modules:<br>· <b>GitSurf Shield</b> — popup blocking and cosmetic filters<br>· <b>Download Manager</b> — progress, pause, resume, cancel<br><br>Full network request blocking (EasyList network rules) requires the native <code>WebResourceRequested</code> API, unavailable in wry 0.53.',
-'about_ver':'version 0.4.2 · Rust + WebView2','about_close':'Close',
+'about_ver':'version 0.4.2 · Rust + WebView2','about_close':'Close','coffee':'Buy me a coffee','coffee_sub':'Support GitSurf Browser',
 'help_title':'Help','help_sub':'GitSurf Browser 0.4.2','help_keys':'Keyboard shortcuts',
 'help_keys_desc':'Ctrl+T new tab · Ctrl+W close tab · Ctrl+L address · Ctrl+R reload · Ctrl+N new tab · Ctrl+Shift+T restore tab · Ctrl+Tab / Ctrl+Shift+Tab next/previous tab',
 'help_mods':'Modules','help_priv':'Privacy','help_data':'Data',
@@ -257,7 +257,7 @@ de:{
 'pw_new_user':'Neuer Benutzername:','pw_copied':'Kopiert ✓',
 'ext_title':'Erweiterungen','ext_sub':'WebView2',
 'ext_body':'<b>Microsoft Edge WebView2</b> unterstützt keine Chrome/Edge-Erweiterungen (.crx/.zip).<br><br>Statt Erweiterungen hat GitSurf integrierte Module:<br>· <b>GitSurf Shield</b> — Pop-up-Blockierung und kosmetische Filter<br>· <b>Download-Manager</b> — Fortschritt, Pause, Fortsetzen, Abbrechen<br><br>Vollständige Netzwerk-Anfrageblockierung (EasyList-Netzwerkregeln) erfordert die native <code>WebResourceRequested</code>-API, die in wry 0.53 nicht verfügbar ist.',
-'about_ver':'Version 0.4.2 · Rust + WebView2','about_close':'Schließen',
+'about_ver':'Version 0.4.2 · Rust + WebView2','about_close':'Schließen','coffee':'Spendier mir einen Kaffee','coffee_sub':'Unterstütze GitSurf Browser',
 'help_title':'Hilfe','help_sub':'GitSurf Browser 0.4.2','help_keys':'Tastaturkürzel',
 'help_keys_desc':'Strg+T neuer Tab · Strg+W Tab schließen · Strg+L Adresse · Strg+R neu laden · Strg+N neuer Tab · Strg+Umschalt+T Tab wiederherstellen · Strg+Tab / Strg+Umschalt+Tab nächster/vorheriger Tab',
 'help_mods':'Module','help_priv':'Privatsphäre','help_data':'Daten',
