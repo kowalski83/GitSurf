@@ -1,6 +1,12 @@
-﻿/target
+/target
 .idea
 *.exe
+
+# Binarne pliki instalacyjne (do dystrybucji, nie do repo)
+/release/
+installer/*.msix
+installer/*.exe
+msix/gitsurf.exe
 
 gitsurf_*.log
 screen.png
