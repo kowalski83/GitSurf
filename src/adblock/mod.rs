@@ -110,6 +110,7 @@ impl Shield {
 }
 
 /// Blokada popupów/nowych okien na poziomie WebView2 (new_window_req_handler).
+#[allow(dead_code)]
 pub fn popup_handler(shield: Arc<Shield>) -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
     move |_url, _features| {
         if shield.enabled.load(Ordering::Relaxed) {

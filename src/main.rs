@@ -303,6 +303,25 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(UiEvent::NewTab(url)) => {
                 shared_loop.new_tab(url);
             }
+            Event::UserEvent(UiEvent::NewWindow(url)) => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut cmd = std::process::Command::new(exe);
+                    if let Some(u) = url {
+                        cmd.arg(u);
+                    }
+                    let _ = cmd.spawn();
+                }
+            }
+            Event::UserEvent(UiEvent::NewWindowPrivate(url)) => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.arg("--inprivate");
+                    if let Some(u) = url {
+                        cmd.arg(u);
+                    }
+                    let _ = cmd.spawn();
+                }
+            }
             Event::UserEvent(UiEvent::RestoreTab) => {
                 shared_loop.restore_closed_tab();
             }

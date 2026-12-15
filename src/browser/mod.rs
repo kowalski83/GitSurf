@@ -26,6 +26,8 @@ pub enum UiEvent {
     },
     FiltersFailed(String),
     NewTab(Option<String>),
+    NewWindow(Option<String>),
+    NewWindowPrivate(Option<String>),
     RestoreTab,
     DownloadsTab,
     SettingsTab,

@@ -1,7 +1,147 @@
 use crate::browser::BrowserShared;
 use std::rc::Rc;
 use tao::dpi::{PhysicalPosition, PhysicalSize};
-use wry::{Rect, WebView, WebViewBuilder};
+use wry::{NewWindowFeatures, NewWindowResponse, Rect, WebView, WebViewBuilder};
+
+/// Skrypt wstrzykiwany do każdej strony: przechwytuje prawoklik (PPM) na linku,
+/// blokuje natywne menu przeglądarki, pokazuje własne menu kontekstowe z opcjami:
+/// - Otwórz w nowej zakładce
+/// - Otwórz w nowym oknie
+/// - Kopiuj adres linku
+/// i wysyła odpowiednie IPC do Rust.
+pub const CONTEXT_MENU_JS: &str = r#"(function(){
+  function showMenu(e, link){
+    e.preventDefault();
+    e.stopPropagation();
+    var old = document.getElementById('gitsurf-context-menu');
+    if(old) old.remove();
+    var url = link.href;
+    var text = link.textContent.trim();
+    var menu = document.createElement('div');
+    menu.id = 'gitsurf-context-menu';
+    menu.style.cssText = 'position:fixed;left:' + e.clientX + 'px;top:' + e.clientY + 'px;background:#23232e;border:1px solid #444;padding:4px 0;min-width:220px;box-shadow:0 2px 12px rgba(0,0,0,0.5);z-index:2147483647;font-family:sans-serif;font-size:13px;border-radius:4px;user-select:none;';
+    function addItem(label, action, value){
+      var item = document.createElement('div');
+      item.textContent = label;
+      item.style.cssText = 'padding:8px 14px;color:#eee;cursor:pointer;white-space:nowrap;';
+      item.onmouseover = function(){ this.style.background='#3a3a4a'; };
+      item.onmouseout = function(){ this.style.background=''; };
+      item.onclick = function(){
+        try{ window.ipc.postMessage(JSON.stringify({action:action, value:value})); } catch(e){}
+        hideMenu();
+      };
+      menu.appendChild(item);
+      return item;
+    }
+    function addSeparator(){
+      var sep = document.createElement('div');
+      sep.style.cssText = 'height:1px;background:#444;margin:4px 0;';
+      menu.appendChild(sep);
+    }
+    // Opcje menu
+    addItem('Otwórz w nowej zakładce', 'open_link_new_tab', url);
+    addItem('Otwórz w nowym oknie', 'open_link_new_window', url);
+    addSeparator();
+    addItem('Kopiuj adres linku', 'copy_link_address', url);
+    if(text){
+      addItem('Kopiuj tekst linku', 'copy_link_text', text);
+      addSeparator();
+    }
+    addItem('Otwórz w karcie prywatnej', 'open_link_private_tab', url);
+    document.body.appendChild(menu);
+    function hideMenu(){
+      menu.remove();
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('contextmenu', onContext, true);
+    }
+    function onClick(ev){
+      if(!menu.contains(ev.target)) hideMenu();
+    }
+    function onContext(ev){
+      ev.preventDefault();
+      ev.stopPropagation();
+      hideMenu();
+    }
+    // Użyj capture=true by przechwycić kliknięcie przed innymi handlerami
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('contextmenu', onContext, true);
+  }
+  document.addEventListener('contextmenu', function(e){
+    var link = e.target.closest('a[href]');
+    if(link){ showMenu(e, link); }
+  }, true); // capture=true by przechwycić przed innymi listenerami
+})();"#;
+
+/// Handler `new_window_req`: zamiast otwierać osobne okno przeglądarki (lub blokować),
+/// otwiera żądany URL w nowej karcie GitSurf i odrzuca wyskakujące okno.
+pub fn new_window_handler(
+    shared: &Rc<BrowserShared>,
+) -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
+    let proxy = shared.proxy.clone();
+    move |url, _features| {
+        let _ = proxy.send_event(crate::browser::UiEvent::NewTab(Some(url)));
+        NewWindowResponse::Deny
+    }
+}
+
+/// Śledzi natywne zmiany adresu WebView2, również `pushState`, `replaceState`,
+/// `popstate` i `#hash`, których nie obejmuje `PageLoadEvent::Finished`.
+/// Adres pochodzi z `ICoreWebView2::Source`, a nie z IPC strony, więc strona
+/// nie może podszyć się pod inny URL w pasku adresu.
+#[cfg(windows)]
+fn attach_url_changed(
+    webview: &WebView,
+    shared: &Rc<BrowserShared>,
+    tab_id: u64,
+) -> Result<(), String> {
+    use webview2_com::{take_pwstr, SourceChangedEventHandler};
+    use windows::core::PWSTR;
+    use wry::WebViewExtWindows;
+
+    let shared = shared.clone();
+    let mut token: i64 = 0;
+    unsafe {
+        webview.webview().add_SourceChanged(
+            &SourceChangedEventHandler::create(Box::new(move |sender, _args| {
+                let Some(sender) = sender else { return Ok(()) };
+                let mut raw_url = PWSTR::null();
+                if sender.Source(&mut raw_url).is_err() {
+                    return Ok(());
+                }
+                let url = take_pwstr(raw_url);
+                if url.is_empty() {
+                    return Ok(());
+                }
+                let changed = {
+                    let mut tabs = shared.tabs.borrow_mut();
+                    match tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                        Some(tab) if tab.url != url => {
+                            tab.url = url;
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                if changed {
+                    shared.mark_session_dirty();
+                    shared.push_state();
+                }
+                Ok(())
+            })),
+            &mut token,
+        )
+    }
+    .map_err(|e| format!("add_SourceChanged: {e}"))
+}
+
+#[cfg(not(windows))]
+fn attach_url_changed(
+    _webview: &WebView,
+    _shared: &Rc<BrowserShared>,
+    _tab_id: u64,
+) -> Result<(), String> {
+    Ok(())
+}
 
 pub struct Tab {
     pub id: u64,
@@ -340,12 +480,13 @@ impl BrowserShared {
         let shared_title = self.clone();
         let shared_load = self.clone();
         let shared_dl_start = self.clone();
-        let shield = self.shield.clone();
         let shield_net = self.shield.clone();
         let tab_id = id;
         // WewnÄ‚â€žĂ˘â€žËtrzne strony GitSurf (html=Some) mogÄ‚â€žĂ˘â‚¬Â¦ woĂ„Ä…Ă˘â‚¬ĹˇaÄ‚â€žĂ˘â‚¬Ë‡ peĂ„Ä…Ă˘â‚¬Ĺˇne API UI;
         // zwykĂ„Ä…Ă˘â‚¬Ĺˇe strony Ä‚ËĂ˘â€šÂ¬Ă˘â‚¬ĹĄ tylko video/favicon/shortcut/credential_*.
         let is_internal = html.is_some();
+        let mut init_script = init_script;
+        init_script.push_str(CONTEXT_MENU_JS);
         let mut web_ctx = self.web_context.borrow_mut();
 
         let mut builder = WebViewBuilder::new_with_web_context(&mut web_ctx)
@@ -383,6 +524,40 @@ impl BrowserShared {
                         "credential_lookup" => {
                             if let Some(o) = msg.origin {
                                 shared_ipc.handle_credential_lookup(tab_id, o);
+                            }
+                        }
+                        "open_link_new_tab" => {
+                            if let Some(url) = msg.value {
+                                // Tworzenie WebView2 wewnątrz callbacku IPC blokuje UI —
+                                // nową kartę tworzy pętla zdarzeń, tak jak przy Ctrl+T.
+                                let _ = shared_ipc.proxy.send_event(crate::browser::UiEvent::NewTab(Some(url)));
+                            }
+                        }
+                        "open_link_new_window" => {
+                            if let Some(url) = msg.value {
+                                let _ = shared_ipc.proxy.send_event(crate::browser::UiEvent::NewWindow(Some(url)));
+                            }
+                        }
+                        "copy_link_address" => {
+                            if let Some(url) = msg.value {
+                                // Użyj evaluate_script by skopiować do schowka w kontekście WebView2
+                                let js = format!("navigator.clipboard.writeText({}).then(()=>{{}},()=>{{}});", serde_json::to_string(&url).unwrap_or_else(|_| "\"\"".to_string()));
+                                if let Some(tab) = shared_ipc.tabs.borrow().iter().find(|t| t.id == tab_id) {
+                                    let _ = tab.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        "copy_link_text" => {
+                            if let Some(text) = msg.value {
+                                let js = format!("navigator.clipboard.writeText({}).then(()=>{{}},()=>{{}});", serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".to_string()));
+                                if let Some(tab) = shared_ipc.tabs.borrow().iter().find(|t| t.id == tab_id) {
+                                    let _ = tab.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        "open_link_private_tab" => {
+                            if let Some(url) = msg.value {
+                                let _ = shared_ipc.proxy.send_event(crate::browser::UiEvent::NewWindowPrivate(Some(url)));
                             }
                         }
                         _ => {
@@ -451,7 +626,7 @@ impl BrowserShared {
                     }
                 }
             })
-            .with_new_window_req_handler(crate::adblock::popup_handler(shield))
+            .with_new_window_req_handler(new_window_handler(self))
             .with_download_started_handler({
                 let shared_dl = shared_dl_start.clone();
                 move |url, path| {
@@ -509,6 +684,9 @@ impl BrowserShared {
         // GitSurf Shield Ă˘â‚¬â€ť filtr ÄąÄ˝Ă„â€¦daÄąâ€ž sieciowych (WebResourceRequested).
         // Tylko dla stron http(s); strony wewnĂ„â„˘trzne GitSurf nie Äąâ€šadujĂ„â€¦
         // zasobÄ‚Ĺ‚w zewnĂ„â„˘trznych. Handler sam sprawdza shield.enabled.
+        if let Err(e) = attach_url_changed(&webview, self, id) {
+            crate::utils::ipc_log(&format!("[tabs] Nie można podłączyć SourceChanged: {e}"));
+        }
         if !is_internal {
             let _ = crate::adblock::attach_net_filter(&webview, shield_net);
         }
